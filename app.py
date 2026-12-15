@@ -292,9 +292,43 @@ with col_pe:
 sub_df = df_h.iloc[-120:].copy()
 up_s, dn_s = r["up_h"][-120:], r["dn_h"][-120:]
 mid_s = (up_s + dn_s) * 0.5
+# Compute Weekly (1W) Macro Cloud & Project Forward to Next Session
+df_w = df_h.set_index('Date').resample('W-FRI').agg(
+    {'Open': 'first', 'High': 'max', 'Low': 'min', 'Close': 'last'}
+).dropna()
+tr_w = pd.concat([
+    df_w['High'] - df_w['Low'],
+    np.abs(df_w['High'] - df_w['Close'].shift()),
+    np.abs(df_w['Low'] - df_w['Close'].shift())
+], axis=1).max(axis=1)
+df_w['W_ATR'] = tr_w.rolling(14).mean().bfill()
+
+ac_val, bc_val, mc_val = [float(x.split('=')[1]) for x in r['cp'].split(', ')]
+ap_val, bp_val, mp_val = [float(x.split('=')[1]) for x in r['pp'].split(', ')]
+
+wc, wc_trd = float(df_w['Close'].iloc[0]), 0.0
+wp, wp_trd = float(df_w['Close'].iloc[0]), 0.0
+w_up_s, w_dn_s = pd.Series(index=df_w.index, dtype=float), pd.Series(index=df_w.index, dtype=float)
+
+for idx_w in range(len(df_w)):
+    if idx_w > 0:
+        plc, plp = wc, wp
+        wc = ac_val * float(df_w['Close'].iloc[idx_w]) + (1 - ac_val) * (plc + wc_trd)
+        wc_trd = bc_val * (wc - plc) + (1 - bc_val) * wc_trd
+        wp = ap_val * float(df_w['Close'].iloc[idx_w]) + (1 - ap_val) * (plp + wp_trd)
+        wp_trd = bp_val * (wp - plp) + (1 - bp_val) * wp_trd
+    w_atr_v = float(df_w['W_ATR'].iloc[idx_w])
+    w_up_s.iloc[idx_w] = (wc + wc_trd) + w_atr_v * mc_val
+    w_dn_s.iloc[idx_w] = (wp + wp_trd) - w_atr_v * mp_val
+
+# Align weekly bands to daily dates (shifted 1 week to prevent lookahead)
+w_up_d = w_up_s.shift(1).reindex(pd.to_datetime(sub_df['Date']), method='ffill').bfill()
+w_dn_d = w_dn_s.shift(1).reindex(pd.to_datetime(sub_df['Date']), method='ffill').bfill()
 
 c_data, u_data, d_data, m_data, s10_data, s125_data = list(), list(), list(), list(), list(), list()
 for k in range(len(sub_df)):
+    wu_data.append({"time": dt_s, "value": float(w_up_d.iloc[k])})
+    wd_data.append({"time": dt_s, "value": float(w_dn_d.iloc[k])})
     dt_s = str(pd.to_datetime(sub_df['Date'].iloc[k]).date())
     c_data.append({
         "time": dt_s,
@@ -315,7 +349,8 @@ next_dt = last_dt + timedelta(days=1)
 while next_dt.weekday() >= 5:
     next_dt += timedelta(days=1)
 nxt_s = str(next_dt.date())
-
+wu_data.append({"time": nxt_s, "value": float(w_up_s.iloc[-1])})
+wd_data.append({"time": nxt_s, "value": float(w_dn_s.iloc[-1])})
 u_data.append({"time": nxt_s, "value": float(r["ru"])})
 d_data.append({"time": nxt_s, "value": float(r["rd"])})
 m_data.append({"time": nxt_s, "value": float((r["ru"] + r["rd"]) * 0.5)})
