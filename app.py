@@ -78,16 +78,6 @@ def load_nifty_history():
     df['SMA10'] = df['Close'].rolling(10).mean()
     df['SMA125'] = df['Close'].rolling(125).mean()
     return df.iloc[130:].copy().reset_index()
-
-def get_atm_ct(ref_dt, ref_px, side):
-    strike = int(round(ref_px / 50.0) * 50)
-    opt_t = "CE" if side == 1 else "PE"
-    exp = ref_dt + timedelta(days=(1 - ref_dt.weekday()) % 7)
-    while (exp - ref_dt).days < 12:
-        exp += timedelta(days=7)
-    dte = (exp - ref_dt).days
-    dt_s = exp.strftime('%d-%b-%Y').upper()
-    return f"NIFTY {dt_s} {strike} {opt_t} ({dte} DTE)"
 def run_engine(df, live_spot=None):
     closes = np.asarray(df['Close'], dtype=float)
     atrs = np.asarray(df['ATR'], dtype=float)
@@ -155,7 +145,7 @@ def run_engine(df, live_spot=None):
             lock_cnt += 1
         ce_g[idx] = curr_ce_g
 
-    for idx in range(max(sim_s, N - 30), N):
+    for idx in range(sim_s, N):
         pe_g[idx] = opt_win(idx, -1)
 
     now_dt = datetime.now()
@@ -170,7 +160,8 @@ def run_engine(df, live_spot=None):
     pos, e_px, e_dt, days, act_ct = 0, 0.0, None, 0, ""
     up_hist, dn_hist = np.full(N, np.nan), np.full(N, np.nan)
 
-    for i in range(max(sim_s, N - 125), N):
+    # Compute Daily Cloud across ALL historical bars (not just last 125)
+    for i in range(sim_s, N):
         gc, gp = ce_g[i], pe_g[i]
         fc_c, tr_c, up_c = p_fc[gc][i], p_tr[gc], p_up[gc][i]
         fc_p, tr_p, dn_p = p_fc[gp][i], p_tr[gp], p_dn[gp][i]
@@ -253,6 +244,15 @@ def run_engine(df, live_spot=None):
         "bt": b_txt, "bb": b_bg, "bf": b_fg, "up_h": up_hist, "dn_h": dn_hist
     }
 
+def get_atm_ct(ref_dt, ref_px, side):
+    strike = int(round(ref_px / 50.0) * 50)
+    opt_t = "CE" if side == 1 else "PE"
+    exp = ref_dt + timedelta(days=(1 - ref_dt.weekday()) % 7)
+    while (exp - ref_dt).days < 12:
+        exp += timedelta(days=7)
+    dte = (exp - ref_dt).days
+    dt_s = exp.strftime('%d-%b-%Y').upper()
+    return f"NIFTY {dt_s} {strike} {opt_t} ({dte} DTE)"
 st.markdown("### 📱 HoltAsym_V2 Mobile Terminal")
 c1, c2 = st.columns((2, 1))
 with c1:
@@ -290,8 +290,9 @@ with col_pe:
     <span style='color:#b91c1c'>BUY PE (-0.05): &lt; {r['pt']:.2f}</span><br>Max Cap (&gt;=): {r['pm']:.2f} | Ex: &gt; {r['pe']:.2f}<br>
     <u>{r['pc']}</u></div></div>""", unsafe_allow_html=True)
 
-sub_df = df_h.iloc[-120:].copy()
-up_s, dn_s = r["up_h"][-120:], r["dn_h"][-120:]
+# Use ALL available historical bars (full ~1.5-2 year range)
+sub_df = df_h.copy()
+up_s, dn_s = r["up_h"], r["dn_h"]
 mid_s = (up_s + dn_s) * 0.5
 
 # Compute Weekly (1W) Macro Cloud
@@ -347,9 +348,8 @@ for k in range(len(sub_df)):
     wu_data.append({"time": dt_s, "value": float(w_up_d.iloc[k])})
     wd_data.append({"time": dt_s, "value": float(w_dn_d.iloc[k])})
     s10_data.append({"time": dt_s, "value": float(sub_df['SMA10'].iloc[k])})
-    s125_val = float(sub_df['SMA125'].iloc[k])
-    if abs(s125_val - c_val) < 800:
-        s125_data.append({"time": dt_s, "value": s125_val})
+    # Plot unbroken 125-SMA across every date
+    s125_data.append({"time": dt_s, "value": float(sub_df['SMA125'].iloc[k])})
 
 last_dt = pd.to_datetime(sub_df['Date'].iloc[-1])
 next_dt = last_dt + timedelta(days=1)
