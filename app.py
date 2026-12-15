@@ -1,15 +1,15 @@
-import streamlit as st
-import yfinance as yf
-import pandas as pd
-import numpy as np
-from itertools import product
-from datetime import timedelta, datetime
-import streamlit.components.v1 as components
 import json
+import urllib.request
+from datetime import datetime, timedelta
+from itertools import product
+import numpy as np
+import pandas as pd
+import streamlit as st
+import streamlit.components.v1 as components
+import yfinance as yf
 
 st.set_page_config(page_title="HoltAsym_V2 Mobile", layout="wide")
 
-# Mobile-Optimized High-Contrast Light Styling
 st.markdown("""
 <style>
   .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
@@ -21,9 +21,7 @@ st.markdown("""
     padding-bottom: 5rem;
     max-width: 850px;
   }
-  label, p, span, div, h1, h2, h3 {
-    color: #0f172a;
-  }
+  label, p, span, div, h1, h2, h3 { color: #0f172a; }
   input[type="number"] {
     background-color: #ffffff !important;
     color: #0f172a !important;
@@ -35,32 +33,29 @@ st.markdown("""
     border: 1px solid #94a3b8 !important;
   }
   .banner {
-    padding: 14px;
-    border-radius: 10px;
-    font-weight: 800;
-    font-size: 16px;
-    text-align: center;
-    margin: 10px 0;
+    padding: 14px; border-radius: 10px; font-weight: 800;
+    font-size: 16px; text-align: center; margin: 10px 0;
   }
   .card {
-    background: #ffffff !important;
-    border: 1px solid #cbd5e1;
-    border-radius: 10px;
-    padding: 14px;
-    margin-bottom: 10px;
+    background: #ffffff !important; border: 1px solid #cbd5e1;
+    border-radius: 10px; padding: 14px; margin-bottom: 10px;
     color: #0f172a !important;
   }
   .mono {
-    font-family: monospace;
-    font-size: 13px;
-    font-weight: 700;
-    line-height: 1.6;
-    color: #0f172a !important;
+    font-family: monospace; font-size: 13px; font-weight: 700;
+    line-height: 1.6; color: #0f172a !important;
   }
 </style>
 """, unsafe_allow_html=True)
 
-@st.cache_data(ttl=300)
+@st.cache_data(ttl=86400)
+def get_tv_library_js():
+    p1 = "https://jsdelivr.net"
+    p2 = "lightweight-charts@4.1.3/dist/"
+    p3 = "lightweight-charts.standalone.production.js"
+    req = urllib.request.urlopen(p1 + p2 + p3, timeout=15)
+    return req.read().decode("utf-8")
+
 @st.cache_data(ttl=120)
 def load_nifty_history():
     df = yf.download("^NSEI", period="2y", interval="1d", progress=False)
@@ -69,19 +64,15 @@ def load_nifty_history():
     df = df[['Open', 'High', 'Low', 'Close']].dropna().copy()
     df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
 
-    # Synthesize latest daily bar(s) directly from live 1-minute feed if 1d feed lags
     m1 = yf.Ticker("^NSEI").history(period="5d", interval="1m")
     if not m1.empty:
         m1.index = m1.index.tz_convert("Asia/Kolkata").tz_localize(None)
         m1['TradeDate'] = m1.index.normalize()
-        daily_from_1m = m1.groupby('TradeDate').agg(
-            Open=('Open', 'first'),
-            High=('High', 'max'),
-            Low=('Low', 'min'),
-            Close=('Close', 'last')
+        daily_1m = m1.groupby('TradeDate').agg(
+            Open=('Open', 'first'), High=('High', 'max'),
+            Low=('Low', 'min'), Close=('Close', 'last')
         ).dropna()
-        # Append or update any dates missing/lagging in the 1d dataframe
-        for dt_idx, row in daily_from_1m.iterrows():
+        for dt_idx, row in daily_1m.iterrows():
             if dt_idx not in df.index:
                 df.loc[dt_idx] = row
         df = df.sort_index()
@@ -96,7 +87,6 @@ def load_nifty_history():
     df['SMA125'] = df['Close'].rolling(125).mean()
     return df.iloc[130:].copy().reset_index()
 
-
 def get_atm_ct(ref_dt, ref_px, side):
     strike = int(round(ref_px / 50.0) * 50)
     opt_t = "CE" if side == 1 else "PE"
@@ -104,8 +94,8 @@ def get_atm_ct(ref_dt, ref_px, side):
     while (exp - ref_dt).days < 12:
         exp += timedelta(days=7)
     dte = (exp - ref_dt).days
-    return f"NIFTY {exp.strftime('%d-%b-%Y').upper()} {strike} {opt_t} ({dte} DTE)"
-
+    dt_s = exp.strftime('%d-%b-%Y').upper()
+    return f"NIFTY {dt_s} {strike} {opt_t} ({dte} DTE)"
 def run_engine(df, live_spot=None):
     closes = np.asarray(df['Close'], dtype=float)
     atrs = np.asarray(df['ATR'], dtype=float)
@@ -114,7 +104,9 @@ def run_engine(df, live_spot=None):
     dates = pd.to_datetime(df['Date']).tolist()
     N = len(closes)
 
-    al, bl, ml = [0.15, 0.25, 0.35, 0.45], [0.1, 0.2, 0.3], [0.4, 0.6, 0.75, 0.9]
+    al = (0.15, 0.25, 0.35, 0.45)
+    bl = (0.10, 0.20, 0.30)
+    ml = (0.40, 0.60, 0.75, 0.90)
     grid = list(product(al, bl, ml))
     p_fc, p_tr, p_up, p_dn = {}, {}, {}, {}
 
@@ -136,7 +128,7 @@ def run_engine(df, live_spot=None):
         for g_i in range(len(grid)):
             fcst, trd = p_fc[g_i], p_tr[g_i]
             band = p_up[g_i] if side == 1 else p_dn[g_i]
-            pos, e_px, days, pnls = 0, 0.0, 0, []
+            pos, e_px, days, pnls = 0, 0.0, 0, list()
             for i in range(max(2, end_i - 125), end_i):
                 if pos != 0:
                     days += 1
@@ -186,7 +178,7 @@ def run_engine(df, live_spot=None):
     pos, e_px, e_dt, days, act_ct = 0, 0.0, None, 0, ""
     up_hist, dn_hist = np.full(N, np.nan), np.full(N, np.nan)
 
-    for i in range(max(sim_s, N - 90), N):
+    for i in range(max(sim_s, N - 125), N):
         gc, gp = ce_g[i], pe_g[i]
         fc_c, tr_c, up_c = p_fc[gc][i], p_tr[gc], p_up[gc][i]
         fc_p, tr_p, dn_p = p_fc[gp][i], p_tr[gp], p_dn[gp][i]
@@ -243,14 +235,22 @@ def run_engine(df, live_spot=None):
         ex_c = (pos == 1) and (live_spot < ce_ex or (days + 1) >= 5 or pe_go)
         ex_p = (pos == -1) and (live_spot > pe_ex or (days + 1) >= 5 or ce_go)
 
-        if ex_c and pe_go: b_txt, b_bg, b_fg = f"EXIT CALL & SWITCH -> BUY {pe_ct}", "#b91c1c", "#ffffff"
-        elif ex_p and ce_go: b_txt, b_bg, b_fg = f"EXIT PUT & SWITCH -> BUY {ce_ct}", "#15803d", "#ffffff"
-        elif ex_c: b_txt, b_bg, b_fg = "ACTION: EXIT LONG CALL NOW!", "#c2410c", "#ffffff"
-        elif ex_p: b_txt, b_bg, b_fg = "ACTION: EXIT LONG PUT NOW!", "#c2410c", "#ffffff"
-        elif pos == 0 and ce_go: b_txt, b_bg, b_fg = f"ACTION: BUY {ce_ct} NOW!", "#15803d", "#ffffff"
-        elif pos == 0 and pe_go: b_txt, b_bg, b_fg = f"ACTION: BUY {pe_ct} NOW!", "#b91c1c", "#ffffff"
-        elif pos != 0: b_txt, b_bg, b_fg = f"HOLD OPEN TRADE (Session {days + 1}/5)", "#1d4ed8", "#ffffff"
-        else: b_txt, b_bg, b_fg = "STAY FLAT — NO TRIGGER HIT", "#e2e8f0", "#0f172a"
+        if ex_c and pe_go:
+            b_txt, b_bg, b_fg = f"EXIT CALL & SWITCH -> BUY {pe_ct}", "#b91c1c", "#ffffff"
+        elif ex_p and ce_go:
+            b_txt, b_bg, b_fg = f"EXIT PUT & SWITCH -> BUY {ce_ct}", "#15803d", "#ffffff"
+        elif ex_c:
+            b_txt, b_bg, b_fg = "ACTION: EXIT LONG CALL NOW!", "#c2410c", "#ffffff"
+        elif ex_p:
+            b_txt, b_bg, b_fg = "ACTION: EXIT LONG PUT NOW!", "#c2410c", "#ffffff"
+        elif pos == 0 and ce_go:
+            b_txt, b_bg, b_fg = f"ACTION: BUY {ce_ct} NOW!", "#15803d", "#ffffff"
+        elif pos == 0 and pe_go:
+            b_txt, b_bg, b_fg = f"ACTION: BUY {pe_ct} NOW!", "#b91c1c", "#ffffff"
+        elif pos != 0:
+            b_txt, b_bg, b_fg = f"HOLD OPEN TRADE (Session {days + 1}/5)", "#1d4ed8", "#ffffff"
+        else:
+            b_txt, b_bg, b_fg = "STAY FLAT — NO TRIGGER HIT", "#e2e8f0", "#0f172a"
 
     return {
         "dt": str(dates[-1].date()), "cl": closes[-1], "s10": sma10[-1], "s125": sma125[-1],
@@ -261,7 +261,7 @@ def run_engine(df, live_spot=None):
         "bt": b_txt, "bb": b_bg, "bf": b_fg, "up_h": up_hist, "dn_h": dn_hist
     }
 st.markdown("### 📱 HoltAsym_V2 Mobile Terminal")
-c1, c2 = st.columns([2, 1])
+c1, c2 = st.columns((2, 1))
 with c1:
     spot_in = st.number_input("3:20 PM IST NIFTY Spot (0 = Close Only)", min_value=0.0, value=0.0, step=5.0)
 with c2:
@@ -274,7 +274,6 @@ r = run_engine(df_h, spot_in if spot_in > 0 else None)
 st.caption(f"Last Confirmed Close: **{r['dt']} ({r['cl']:.2f})** | Strike: **ATM Nearest** | Expiry: **12–19 DTE**")
 st.markdown(f"<div class='banner' style='background:{r['bb']};color:{r['bf']};'>{r['bt']}</div>", unsafe_allow_html=True)
 
-# Portfolio Card
 if r["pos"] == 1:
     p_html = f"<span style='color:#15803d'>LONG CALL: {r['ac']}</span><br>Entry: {r['ed']} @ {r['ep']:.2f} (Day {r['dy']}/5) | Exit &lt; {r['ce']:.2f}"
 elif r["pos"] == -1:
@@ -283,7 +282,6 @@ else:
     p_html = "FLAT — No Open Position (Waiting for 3:25 PM Trigger)"
 st.markdown(f"<div class='card'><b>PORTFOLIO STATE</b><div class='mono'>{p_html}</div></div>", unsafe_allow_html=True)
 
-# Engine Cards
 col_ce, col_pe = st.columns(2)
 with col_ce:
     st.markdown(f"""<div class='card'><b style='color:#15803d'>CALL ENGINE (10-SMA | Monthly)</b><div class='mono'>
@@ -299,12 +297,11 @@ with col_pe:
     <span style='color:#b91c1c'>BUY PE (-0.05): &lt; {r['pt']:.2f}</span><br>Max Cap (&gt;=): {r['pm']:.2f} | Ex: &gt; {r['pe']:.2f}<br>
     <u>{r['pc']}</u></div></div>""", unsafe_allow_html=True)
 
-# Native TradingView120 Lightweight Charts Component (True 2-Finger Pinch-Zoom & Auto Y-Scale)
 sub_df = df_h.iloc[-120:].copy()
 up_s, dn_s = r["up_h"][-120:], r["dn_h"][-120:]
 mid_s = (up_s + dn_s) * 0.5
 
-c_data, u_data, d_data, m_data, s10_data, s125_data = [], [], [], [], [], []
+c_data, u_data, d_data, m_data, s10_data, s125_data = list(), list(), list(), list(), list(), list()
 for k in range(len(sub_df)):
     dt_s = str(pd.to_datetime(sub_df['Date'].iloc[k]).date())
     c_data.append({
@@ -321,7 +318,6 @@ for k in range(len(sub_df)):
     s10_data.append({"time": dt_s, "value": float(sub_df['SMA10'].iloc[k])})
     s125_data.append({"time": dt_s, "value": float(sub_df['SMA125'].iloc[k])})
 
-# Append Next Trading Session Forward Forecast Cloud & Midpoint (1 Candle Ahead)
 last_dt = pd.to_datetime(sub_df['Date'].iloc[-1])
 next_dt = last_dt + timedelta(days=1)
 while next_dt.weekday() >= 5:
@@ -331,18 +327,15 @@ nxt_s = str(next_dt.date())
 u_data.append({"time": nxt_s, "value": float(r["ru"])})
 d_data.append({"time": nxt_s, "value": float(r["rd"])})
 m_data.append({"time": nxt_s, "value": float((r["ru"] + r["rd"]) * 0.5)})
-cdn_url = (
-    "https://jsdelivr.net/"
-    "lightweight-charts@4.1.3/dist/"
-    "lightweight-charts.standalone.production.js"
-)
+
+tv_js_code = get_tv_library_js()
 
 tv_html = """
 <!DOCTYPE html>
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="__CDN__"></script>
+<script>__TV_JS__</script>
 </head>
 <body style="margin:0;padding:8px;background:#ffffff;font-family:sans-serif;">
 <div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:6px;">
@@ -353,51 +346,49 @@ tv_html = """
 </div>
 <div id="tv_box" style="width:100%;height:400px;"></div>
 <script>
-  window.addEventListener('load', function() {
-    const box = document.getElementById('tv_box');
-    const chart = LightweightCharts.createChart(box, {
-      width: box.clientWidth,
-      height: 400,
-      layout: { background: { color: '#ffffff' }, textColor: '#0f172a' },
-      grid: { vertLines: { color: '#f1f5f9' }, horzLines: { color: '#f1f5f9' } },
-      rightPriceScale: { borderColor: '#cbd5e1', autoScale: true },
-      timeScale: { borderColor: '#cbd5e1', rightOffset: 4 },
-      handleScroll: { horzTouchDrag: true, vertTouchDrag: true },
-      handleScale: { pinch: true, axisPressedMouseMove: true, axisTouchDrag: true }
-    });
+  const box = document.getElementById('tv_box');
+  const chart = LightweightCharts.createChart(box, {
+    width: box.clientWidth || 360,
+    height: 400,
+    layout: { background: { color: '#ffffff' }, textColor: '#0f172a' },
+    grid: { vertLines: { color: '#f1f5f9' }, horzLines: { color: '#f1f5f9' } },
+    rightPriceScale: { borderColor: '#cbd5e1', autoScale: true },
+    timeScale: { borderColor: '#cbd5e1', rightOffset: 4 },
+    handleScroll: { horzTouchDrag: true, vertTouchDrag: true },
+    handleScale: { pinch: true, axisPressedMouseMove: true, axisTouchDrag: true }
+  });
 
-    const upArea = chart.addAreaSeries({
-      topColor: 'rgba(66, 165, 245, 0.25)',
-      bottomColor: 'rgba(66, 165, 245, 0.25)',
-      lineColor: 'rgba(66, 165, 245, 0.75)',
-      lineWidth: 1, priceLineVisible: false
-    });
-    const dnArea = chart.addAreaSeries({
-      topColor: '#ffffff', bottomColor: '#ffffff',
-      lineColor: 'rgba(66, 165, 245, 0.75)',
-      lineWidth: 1, priceLineVisible: false
-    });
-    upArea.setData(__U_DATA__);
-    dnArea.setData(__D_DATA__);
+  const upArea = chart.addAreaSeries({
+    topColor: 'rgba(66, 165, 245, 0.25)',
+    bottomColor: 'rgba(66, 165, 245, 0.25)',
+    lineColor: 'rgba(66, 165, 245, 0.75)',
+    lineWidth: 1, priceLineVisible: false
+  });
+  const dnArea = chart.addAreaSeries({
+    topColor: '#ffffff', bottomColor: '#ffffff',
+    lineColor: 'rgba(66, 165, 245, 0.75)',
+    lineWidth: 1, priceLineVisible: false
+  });
+  upArea.setData(__U_DATA__);
+  dnArea.setData(__D_DATA__);
 
-    const midLine = chart.addLineSeries({ color: '#263238', lineWidth: 2, priceLineVisible: false });
-    const s10Line = chart.addLineSeries({ color: '#1565c0', lineWidth: 1, priceLineVisible: false });
-    const s125Line = chart.addLineSeries({
-      color: '#ef6c00', lineWidth: 2, priceLineVisible: false,
-      autoscaleInfoProvider: () => null
-    });
-    midLine.setData(__M_DATA__);
-    s10Line.setData(__S10_DATA__);
-    s125Line.setData(__S125_DATA__);
+  const midLine = chart.addLineSeries({ color: '#263238', lineWidth: 2, priceLineVisible: false });
+  const s10Line = chart.addLineSeries({ color: '#1565c0', lineWidth: 1, priceLineVisible: false });
+  const s125Line = chart.addLineSeries({
+    color: '#ef6c00', lineWidth: 2, priceLineVisible: false,
+    autoscaleInfoProvider: () => null
+  });
+  midLine.setData(__M_DATA__);
+  s10Line.setData(__S10_DATA__);
+  s125Line.setData(__S125_DATA__);
 
-    const candles = chart.addCandlestickSeries({
-      upColor: '#16a34a', downColor: '#dc2626', borderVisible: false,
-      wickUpColor: '#16a34a', wickDownColor: '#dc2626'
-    });
-    candles.setData(__C_DATA__);
-    chart.timeScale().setVisibleLogicalRange({
-      from: __FROM_IDX__, to: __TO_IDX__
-    });
+  const candles = chart.addCandlestickSeries({
+    upColor: '#16a34a', downColor: '#dc2626', borderVisible: false,
+    wickUpColor: '#16a34a', wickDownColor: '#dc2626'
+  });
+  candles.setData(__C_DATA__);
+  chart.timeScale().setVisibleLogicalRange({
+    from: __FROM_IDX__, to: __TO_IDX__
   });
 </script>
 </body>
@@ -405,7 +396,7 @@ tv_html = """
 """
 
 tv_html = (tv_html
-    .replace("__CDN__", cdn_url)
+    .replace("__TV_JS__", tv_js_code)
     .replace("__U_DATA__", json.dumps(u_data))
     .replace("__D_DATA__", json.dumps(d_data))
     .replace("__M_DATA__", json.dumps(m_data))
