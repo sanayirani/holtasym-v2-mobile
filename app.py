@@ -378,6 +378,29 @@ chart_opts = {
 series_list = [
     {
         "type": "Area",
+        "data": wu_data,
+        "options": {
+            "topColor": "rgba(171, 71, 188, 0.14)",
+            "bottomColor": "rgba(171, 71, 188, 0.14)",
+            "lineColor": "rgba(171, 71, 188, 0.55)",
+            "lineWidth": 1,
+            "priceLineVisible": False
+        }
+    },
+    {
+        "type": "Area",
+        "data": wd_data,
+        "options": {
+            "topColor": "#ffffff",
+            "bottomColor": "#ffffff",
+            "lineColor": "rgba(171, 71, 188, 0.55)",
+            "lineWidth": 1,
+            "priceLineVisible": False
+        }
+    },
+
+   {
+        "type": "Area",
         "data": u_data,
         "options": {
             "topColor": "rgba(66, 165, 245, 0.25)",
