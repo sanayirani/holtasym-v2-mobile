@@ -11,7 +11,7 @@ st.set_page_config(page_title="HoltAsym_V2 Mobile", layout="wide")
 # Mobile-Optimized High-Contrast Light Styling
 st.markdown("""
 <style>
-  .block-container { padding-top: 1rem; padding-bottom: 2rem; max-width: 850px; }
+  .block-container { padding-top: 1rem; padding-bottom: 4.5rem; max-width: 850px; }
   .banner { padding: 14px; border-radius: 10px; font-weight: 800; font-size: 16px; text-align: center; margin: 10px 0; }
   .card { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; margin-bottom: 10px; color: #0f172a; }
   .mono { font-family: monospace; font-size: 13px; font-weight: 700; line-height: 1.6; }
@@ -257,7 +257,7 @@ with col_pe:
     <span style='color:#b91c1c'>BUY PE (-0.05): &lt; {r['pt']:.2f}</span><br>Max Cap (&gt;=): {r['pm']:.2f} | Ex: &gt; {r['pe']:.2f}<br>
     <u>{r['pc']}</u></div></div>""", unsafe_allow_html=True)
 
-# Interactive Touch Candlestick Chart With Shaded Daily Cloud
+# Interactive Touch Candlestick Chart With Shaded Daily Cloud (Pinch-Zoom & Pan Enabled)
 sub_df = df_h.iloc[-90:].copy()
 up_s, dn_s = r["up_h"][-90:], r["dn_h"][-90:]
 mid_s = (up_s + dn_s) * 0.5
@@ -272,6 +272,14 @@ fig.add_trace(go.Scatter(x=sub_df['Date'], y=sub_df['SMA125'], line=dict(color='
 fig.add_trace(go.Candlestick(x=sub_df['Date'], open=sub_df['Open'], high=sub_df['High'],
                              low=sub_df['Low'], close=sub_df['Close'], name='NIFTY 50'))
 
-fig.update_layout(height=420, margin=dict(l=5, r=5, t=25, b=5), xaxis_rangeslider_visible=False,
-                  template='plotly_white', legend=dict(orientation="h", y=1.12))
-st.plotly_chart(fig, use_container_width=True)
+fig.update_layout(
+    height=460,
+    margin=dict(l=5, r=5, t=25, b=55),
+    xaxis_rangeslider_visible=False,
+    dragmode="pan",
+    template='plotly_white',
+    legend=dict(orientation="h", y=1.12)
+)
+st.plotly_chart(fig, use_container_width=True, config={'scrollZoom': True, 'displayModeBar': False})
+st.markdown("<div style='height: 55px;'></div>", unsafe_allow_html=True)
+
