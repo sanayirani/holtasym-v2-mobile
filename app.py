@@ -322,7 +322,7 @@ for k in range(len(sub_df)):
     s125_data.append({"time": dt_s, "value": float(sub_df['SMA125'].iloc[k])})
 
 cdn_url = (
-    "https://unpkg.com"
+    "https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/"
     "dist/lightweight-charts.standalone.production.js"
 )
 
