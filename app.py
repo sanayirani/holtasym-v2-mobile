@@ -344,16 +344,23 @@ tv_html = f"""
 <script>
   window.addEventListener('load', function() {{
     const box = document.getElementById('tv_box');
-    const chart = LightweightCharts.createChart(box, {{
+     const chart = LightweightCharts.createChart(box, {
       width: box.clientWidth,
       height: 400,
-      layout: {{ background: {{ color: '#ffffff' }}, textColor: '#0f172a' }},
-      grid: {{ vertLines: {{ color: '#f1f5f9' }}, horzLines: {{ color: '#f1f5f9' }} }},
-      rightPriceScale: {{ borderColor: '#cbd5e1', autoScale: true }},
-      timeScale: {{ borderColor: '#cbd5e1', rightOffset: 4 }},
-      handleScroll: {{ horzTouchDrag: true, vertTouchDrag: false }},
-      handleScale: {{ pinch: true, axisPressedMouseMove: true }}
-    }});
+      layout: { background: { color: '#ffffff' }, textColor: '#0f172a' },
+      grid: { vertLines: { color: '#f1f5f9' }, horzLines: { color: '#f1f5f9' } },
+      rightPriceScale: { borderColor: '#cbd5e1', autoScale: true },
+      timeScale: { borderColor: '#cbd5e1', rightOffset: 4 },
+      handleScroll: { horzTouchDrag: true, vertTouchDrag: true },
+      handleScale: { pinch: true, axisPressedMouseMove: true, axisTouchDrag: true }
+    });
+    const midLine = chart.addLineSeries({ color: '#263238', lineWidth: 2, priceLineVisible: false });
+    const s10Line = chart.addLineSeries({ color: '#1565c0', lineWidth: 1, priceLineVisible: false });
+    const s125Line = chart.addLineSeries({
+      color: '#ef6c00', lineWidth: 2, priceLineVisible: false,
+      autoscaleInfoProvider: () => null
+    });
+
 
     const upArea = chart.addAreaSeries({{
       topColor: 'rgba(66, 165, 245, 0.25)',
