@@ -4,7 +4,8 @@ import pandas as pd
 import numpy as np
 from itertools import product
 from datetime import timedelta, datetime
-import plotly.graph_objects as go
+import streamlit.components.v1 as components
+import json
 
 st.set_page_config(page_title="HoltAsym_V2 Mobile", layout="wide")
 
@@ -258,28 +259,74 @@ with col_pe:
     <u>{r['pc']}</u></div></div>""", unsafe_allow_html=True)
 
 # Interactive Touch Candlestick Chart With Shaded Daily Cloud (Pinch-Zoom & Pan Enabled)
-sub_df = df_h.iloc[-90:].copy()
-up_s, dn_s = r["up_h"][-90:], r["dn_h"][-90:]
+# Native TradingView Lightweight Charts Component (True 2-Finger Pinch-Zoom & Auto Y-Scale)
+sub_df = df_h.iloc[-120:].copy()
+up_s, dn_s = r["up_h"][-120:], r["dn_h"][-120:]
 mid_s = (up_s + dn_s) * 0.5
 
-fig = go.Figure()
-fig.add_trace(go.Scatter(x=sub_df['Date'], y=up_s, line=dict(width=0), showlegend=False, hoverinfo='skip'))
-fig.add_trace(go.Scatter(x=sub_df['Date'], y=dn_s, fill='tonexty', fillcolor='rgba(66,165,245,0.22)',
-                         line=dict(width=0), name='Daily Holt Cloud'))
-fig.add_trace(go.Scatter(x=sub_df['Date'], y=mid_s, line=dict(color='#263238', width=1.5), name='Midpoint (MR)'))
-fig.add_trace(go.Scatter(x=sub_df['Date'], y=sub_df['SMA10'], line=dict(color='#1565c0', width=1.2), name='10-SMA'))
-fig.add_trace(go.Scatter(x=sub_df['Date'], y=sub_df['SMA125'], line=dict(color='#ef6c00', width=1.8), name='125-SMA'))
-fig.add_trace(go.Candlestick(x=sub_df['Date'], open=sub_df['Open'], high=sub_df['High'],
-                             low=sub_df['Low'], close=sub_df['Close'], name='NIFTY 50'))
+c_data, u_data, d_data, m_data, s10_data, s125_data = [], [], [], [], [], []
+for idx_k in range(len(sub_df)):
+    dt_str = str(pd.to_datetime(sub_df['Date'].iloc[idx_k]).date())
+    c_data.append({
+        "time": dt_str,
+        "open": float(sub_df['Open'].iloc[idx_k]),
+        "high": float(sub_df['High'].iloc[idx_k]),
+        "low": float(sub_df['Low'].iloc[idx_k]),
+        "close": float(sub_df['Close'].iloc[idx_k])
+    })
+    if not np.isnan(up_s[idx_k]) and not np.isnan(dn_s[idx_k]):
+        u_data.append({"time": dt_str, "value": float(up_s[idx_k])})
+        d_data.append({"time": dt_str, "value": float(dn_s[idx_k])})
+        m_data.append({"time": dt_str, "value": float(mid_s[idx_k])})
+    s10_data.append({"time": dt_str, "value": float(sub_df['SMA10'].iloc[idx_k])})
+    s125_data.append({"time": dt_str, "value": float(sub_df['SMA125'].iloc[idx_k])})
 
-fig.update_layout(
-    height=460,
-    margin=dict(l=5, r=5, t=25, b=55),
-    xaxis_rangeslider_visible=False,
-    dragmode="pan",
-    template='plotly_white',
-    legend=dict(orientation="h", y=1.12)
-)
-st.plotly_chart(fig, use_container_width=True, config={'scrollZoom': True, 'displayModeBar': False})
-st.markdown("<div style='height: 55px;'></div>", unsafe_allow_html=True)
+tv_html = f"""
+<div style="font-family:sans-serif;font-size:11px;font-weight:700;color:#334155;margin-bottom:6px;">
+  <span style="color:#42a5f5;">■ Daily Cloud</span> &nbsp;
+  <span style="color:#263238;">— Midpoint (MR)</span> &nbsp;
+  <span style="color:#1565c0;">— 10-SMA</span> &nbsp;
+  <span style="color:#ef6c00;">— 125-SMA</span>
+</div>
+<div id="tv_box" style="width:100%;height:420px;border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;"></div>
+<script src="https://unpkg.com"></script>
+<script>
+  const box = document.getElementById('tv_box');
+  const chart = LightweightCharts.createChart(box, {{
+    layout: {{ background: {{ color: '#ffffff' }}, textColor: '#0f172a' }},
+    grid: {{ vertLines: {{ color: '#f1f5f9' }}, horzLines: {{ color: '#f1f5f9' }} }},
+    rightPriceScale: {{ borderColor: '#cbd5e1', autoScale: true }},
+    timeScale: {{ borderColor: '#cbd5e1', rightOffset: 4 }},
+    handleScroll: {{ horzTouchDrag: true, vertTouchDrag: false }},
+    handleScale: {{ pinch: true, axisPressedMouseMove: true }}
+  }});
 
+  // Shaded Daily Cloud via Overlapping Area Series
+  const upArea = chart.addAreaSeries({{
+    topColor: 'rgba(66, 165, 245, 0.25)', bottomColor: 'rgba(66, 165, 245, 0.25)',
+    lineColor: 'rgba(66, 165, 245, 0.6)', lineWidth: 1, priceLineVisible: false
+  }});
+  const dnArea = chart.addAreaSeries({{
+    topColor: '#ffffff', bottomColor: '#ffffff',
+    lineColor: 'rgba(66, 165, 245, 0.6)', lineWidth: 1, priceLineVisible: false
+  }});
+  upArea.setData({json.dumps(u_data)});
+  dnArea.setData({json.dumps(d_data)});
+
+  const midLine = chart.addLineSeries({{ color: '#263238', lineWidth: 2, priceLineVisible: false }});
+  const s10Line = chart.addLineSeries({{ color: '#1565c0', lineWidth: 1, priceLineVisible: false }});
+  const s125Line = chart.addLineSeries({{ color: '#ef6c00', lineWidth: 2, priceLineVisible: false }});
+  midLine.setData({json.dumps(m_data)});
+  s10Line.setData({json.dumps(s10_data)});
+  s125Line.setData({json.dumps(s125_data)});
+
+  const candles = chart.addCandlestickSeries({{
+    upColor: '#16a34a', downColor: '#dc2626', borderVisible: false,
+    wickUpColor: '#16a34a', wickDownColor: '#dc2626'
+  }});
+  candles.setData({json.dumps(c_data)});
+  chart.timeScale().setVisibleLogicalRange({{ from: {len(c_data) - 45}, to: {len(c_data) + 2} }});
+</script>
+"""
+components.html(tv_html, height=465)
+st.markdown("<div style='height: 60px;'></div>", unsafe_allow_html=True)
