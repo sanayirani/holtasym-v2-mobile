@@ -19,17 +19,31 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 @st.cache_data(ttl=300)
+@st.cache_data(ttl=120)
 def load_nifty_history():
     df = yf.download("^NSEI", period="2y", interval="1d", progress=False)
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
     df = df[['Open', 'High', 'Low', 'Close']].dropna().copy()
+    df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
 
-    # Pull latest 5d bars to catch today's newly closed candle immediately
-    df_recent = yf.Ticker("^NSEI").history(period="5d", interval="1d")[['Open', 'High', 'Low', 'Close']].dropna()
-    df_recent.index = df_recent.index.tz_localize(None)
-    df.index = df.index.tz_localize(None)
-    df = pd.concat([df, df_recent[~df_recent.index.isin(df.index)]]).sort_index()
+    # Synthesize latest daily bar(s) directly from live 1-minute feed if 1d feed lags
+    m1 = yf.Ticker("^NSEI").history(period="5d", interval="1m")
+    if not m1.empty:
+        m1.index = m1.index.tz_convert("Asia/Kolkata").tz_localize(None)
+        m1['TradeDate'] = m1.index.normalize()
+        daily_from_1m = m1.groupby('TradeDate').agg(
+            Open=('Open', 'first'),
+            High=('High', 'max'),
+            Low=('Low', 'min'),
+            Close=('Close', 'last')
+        ).dropna()
+        # Append or update any dates missing/lagging in the 1d dataframe
+        for dt_idx, row in daily_from_1m.iterrows():
+            if dt_idx not in df.index:
+                df.loc[dt_idx] = row
+        df = df.sort_index()
+
     tr = pd.concat([
         df['High'] - df['Low'],
         np.abs(df['High'] - df['Close'].shift()),
@@ -39,6 +53,7 @@ def load_nifty_history():
     df['SMA10'] = df['Close'].rolling(10).mean()
     df['SMA125'] = df['Close'].rolling(125).mean()
     return df.iloc[130:].copy().reset_index()
+
 
 def get_atm_ct(ref_dt, ref_px, side):
     strike = int(round(ref_px / 50.0) * 50)
