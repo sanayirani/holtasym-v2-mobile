@@ -299,7 +299,7 @@ with col_pe:
     <span style='color:#b91c1c'>BUY PE (-0.05): &lt; {r['pt']:.2f}</span><br>Max Cap (&gt;=): {r['pm']:.2f} | Ex: &gt; {r['pe']:.2f}<br>
     <u>{r['pc']}</u></div></div>""", unsafe_allow_html=True)
 
-# Native TradingView Lightweight Charts Component (True 2-Finger Pinch-Zoom & Auto Y-Scale)
+# Native TradingView120 Lightweight Charts Component (True 2-Finger Pinch-Zoom & Auto Y-Scale)
 sub_df = df_h.iloc[-120:].copy()
 up_s, dn_s = r["up_h"][-120:], r["dn_h"][-120:]
 mid_s = (up_s + dn_s) * 0.5
@@ -321,10 +321,16 @@ for k in range(len(sub_df)):
     s10_data.append({"time": dt_s, "value": float(sub_df['SMA10'].iloc[k])})
     s125_data.append({"time": dt_s, "value": float(sub_df['SMA125'].iloc[k])})
 
-cdn_url = (
-    "https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/"
-    "dist/lightweight-charts.standalone.production.js"
-)
+# Append Next Trading Session Forward Forecast Cloud & Midpoint (1 Candle Ahead)
+last_dt = pd.to_datetime(sub_df['Date'].iloc[-1])
+next_dt = last_dt + timedelta(days=1)
+while next_dt.weekday() >= 5:
+    next_dt += timedelta(days=1)
+nxt_s = str(next_dt.date())
+
+u_data.append({"time": nxt_s, "value": float(r["ru"])})
+d_data.append({"time": nxt_s, "value": float(r["rd"])})
+m_data.append({"time": nxt_s, "value": float((r["ru"] + r["rd"]) * 0.5)})
 
 tv_html = """
 <!DOCTYPE html>
@@ -335,7 +341,7 @@ tv_html = """
 </head>
 <body style="margin:0;padding:8px;background:#ffffff;font-family:sans-serif;">
 <div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:6px;">
-  <span style="color:#42a5f5;">&#9632; Daily Cloud</span> &nbsp;
+  <span style="color:#42a5f5;">&#9632; Daily Cloud (+Forward)</span> &nbsp;
   <span style="color:#263238;">&#8212; Midpoint (MR)</span> &nbsp;
   <span style="color:#1565c0;">&#8212; 10-SMA</span> &nbsp;
   <span style="color:#ef6c00;">&#8212; 125-SMA</span>
@@ -358,12 +364,12 @@ tv_html = """
     const upArea = chart.addAreaSeries({
       topColor: 'rgba(66, 165, 245, 0.25)',
       bottomColor: 'rgba(66, 165, 245, 0.25)',
-      lineColor: 'rgba(66, 165, 245, 0.7)',
+      lineColor: 'rgba(66, 165, 245, 0.75)',
       lineWidth: 1, priceLineVisible: false
     });
     const dnArea = chart.addAreaSeries({
       topColor: '#ffffff', bottomColor: '#ffffff',
-      lineColor: 'rgba(66, 165, 245, 0.7)',
+      lineColor: 'rgba(66, 165, 245, 0.75)',
       lineWidth: 1, priceLineVisible: false
     });
     upArea.setData(__U_DATA__);
@@ -401,7 +407,7 @@ tv_html = (tv_html
     .replace("__S125_DATA__", json.dumps(s125_data))
     .replace("__C_DATA__", json.dumps(c_data))
     .replace("__FROM_IDX__", str(len(c_data) - 45))
-    .replace("__TO_IDX__", str(len(c_data) + 2))
+    .replace("__TO_IDX__", str(len(c_data) + 3))
 )
 
 components.html(tv_html, height=445)
