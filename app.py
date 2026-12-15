@@ -326,6 +326,7 @@ w_up_d = w_up_s.shift(1).reindex(pd.to_datetime(sub_df['Date']), method='ffill')
 w_dn_d = w_dn_s.shift(1).reindex(pd.to_datetime(sub_df['Date']), method='ffill').bfill()
 
 c_data, u_data, d_data, m_data, s10_data, s125_data = list(), list(), list(), list(), list(), list()
+wu_data, wd_data = list(), list()
 for k in range(len(sub_df)):
     wu_data.append({"time": dt_s, "value": float(w_up_d.iloc[k])})
     wd_data.append({"time": dt_s, "value": float(w_dn_d.iloc[k])})
