@@ -12,10 +12,51 @@ st.set_page_config(page_title="HoltAsym_V2 Mobile", layout="wide")
 # Mobile-Optimized High-Contrast Light Styling
 st.markdown("""
 <style>
-  .block-container { padding-top: 1rem; padding-bottom: 4.5rem; max-width: 850px; }
-  .banner { padding: 14px; border-radius: 10px; font-weight: 800; font-size: 16px; text-align: center; margin: 10px 0; }
-  .card { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; margin-bottom: 10px; color: #0f172a; }
-  .mono { font-family: monospace; font-size: 13px; font-weight: 700; line-height: 1.6; }
+  .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
+    background-color: #eef2f6 !important;
+    color: #0f172a !important;
+  }
+  .block-container {
+    padding-top: 1rem;
+    padding-bottom: 5rem;
+    max-width: 850px;
+  }
+  label, p, span, div, h1, h2, h3 {
+    color: #0f172a;
+  }
+  input[type="number"] {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #94a3b8 !important;
+  }
+  button[kind="secondary"] {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #94a3b8 !important;
+  }
+  .banner {
+    padding: 14px;
+    border-radius: 10px;
+    font-weight: 800;
+    font-size: 16px;
+    text-align: center;
+    margin: 10px 0;
+  }
+  .card {
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 14px;
+    margin-bottom: 10px;
+    color: #0f172a !important;
+  }
+  .mono {
+    font-family: monospace;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.6;
+    color: #0f172a !important;
+  }
 </style>
 """, unsafe_allow_html=True)
 
@@ -258,75 +299,95 @@ with col_pe:
     <span style='color:#b91c1c'>BUY PE (-0.05): &lt; {r['pt']:.2f}</span><br>Max Cap (&gt;=): {r['pm']:.2f} | Ex: &gt; {r['pe']:.2f}<br>
     <u>{r['pc']}</u></div></div>""", unsafe_allow_html=True)
 
-# Interactive Touch Candlestick Chart With Shaded Daily Cloud (Pinch-Zoom & Pan Enabled)
 # Native TradingView Lightweight Charts Component (True 2-Finger Pinch-Zoom & Auto Y-Scale)
 sub_df = df_h.iloc[-120:].copy()
 up_s, dn_s = r["up_h"][-120:], r["dn_h"][-120:]
 mid_s = (up_s + dn_s) * 0.5
 
 c_data, u_data, d_data, m_data, s10_data, s125_data = [], [], [], [], [], []
-for idx_k in range(len(sub_df)):
-    dt_str = str(pd.to_datetime(sub_df['Date'].iloc[idx_k]).date())
+for k in range(len(sub_df)):
+    dt_s = str(pd.to_datetime(sub_df['Date'].iloc[k]).date())
     c_data.append({
-        "time": dt_str,
-        "open": float(sub_df['Open'].iloc[idx_k]),
-        "high": float(sub_df['High'].iloc[idx_k]),
-        "low": float(sub_df['Low'].iloc[idx_k]),
-        "close": float(sub_df['Close'].iloc[idx_k])
+        "time": dt_s,
+        "open": float(sub_df['Open'].iloc[k]),
+        "high": float(sub_df['High'].iloc[k]),
+        "low": float(sub_df['Low'].iloc[k]),
+        "close": float(sub_df['Close'].iloc[k])
     })
-    if not np.isnan(up_s[idx_k]) and not np.isnan(dn_s[idx_k]):
-        u_data.append({"time": dt_str, "value": float(up_s[idx_k])})
-        d_data.append({"time": dt_str, "value": float(dn_s[idx_k])})
-        m_data.append({"time": dt_str, "value": float(mid_s[idx_k])})
-    s10_data.append({"time": dt_str, "value": float(sub_df['SMA10'].iloc[idx_k])})
-    s125_data.append({"time": dt_str, "value": float(sub_df['SMA125'].iloc[idx_k])})
+    if not np.isnan(up_s[k]) and not np.isnan(dn_s[k]):
+        u_data.append({"time": dt_s, "value": float(up_s[k])})
+        d_data.append({"time": dt_s, "value": float(dn_s[k])})
+        m_data.append({"time": dt_s, "value": float(mid_s[k])})
+    s10_data.append({"time": dt_s, "value": float(sub_df['SMA10'].iloc[k])})
+    s125_data.append({"time": dt_s, "value": float(sub_df['SMA125'].iloc[k])})
+
+cdn_url = (
+    "https://unpkg.com"
+    "dist/lightweight-charts.standalone.production.js"
+)
 
 tv_html = f"""
-<div style="font-family:sans-serif;font-size:11px;font-weight:700;color:#334155;margin-bottom:6px;">
-  <span style="color:#42a5f5;">■ Daily Cloud</span> &nbsp;
-  <span style="color:#263238;">— Midpoint (MR)</span> &nbsp;
-  <span style="color:#1565c0;">— 10-SMA</span> &nbsp;
-  <span style="color:#ef6c00;">— 125-SMA</span>
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="{cdn_url}"></script>
+</head>
+<body style="margin:0;padding:8px;background:#ffffff;font-family:sans-serif;">
+<div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:6px;">
+  <span style="color:#42a5f5;">&#9632; Daily Cloud</span> &nbsp;
+  <span style="color:#263238;">&#8212; Midpoint (MR)</span> &nbsp;
+  <span style="color:#1565c0;">&#8212; 10-SMA</span> &nbsp;
+  <span style="color:#ef6c00;">&#8212; 125-SMA</span>
 </div>
-<div id="tv_box" style="width:100%;height:420px;border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;"></div>
-<script src="https://unpkg.com"></script>
+<div id="tv_box" style="width:100%;height:400px;"></div>
 <script>
-  const box = document.getElementById('tv_box');
-  const chart = LightweightCharts.createChart(box, {{
-    layout: {{ background: {{ color: '#ffffff' }}, textColor: '#0f172a' }},
-    grid: {{ vertLines: {{ color: '#f1f5f9' }}, horzLines: {{ color: '#f1f5f9' }} }},
-    rightPriceScale: {{ borderColor: '#cbd5e1', autoScale: true }},
-    timeScale: {{ borderColor: '#cbd5e1', rightOffset: 4 }},
-    handleScroll: {{ horzTouchDrag: true, vertTouchDrag: false }},
-    handleScale: {{ pinch: true, axisPressedMouseMove: true }}
-  }});
+  window.addEventListener('load', function() {{
+    const box = document.getElementById('tv_box');
+    const chart = LightweightCharts.createChart(box, {{
+      width: box.clientWidth,
+      height: 400,
+      layout: {{ background: {{ color: '#ffffff' }}, textColor: '#0f172a' }},
+      grid: {{ vertLines: {{ color: '#f1f5f9' }}, horzLines: {{ color: '#f1f5f9' }} }},
+      rightPriceScale: {{ borderColor: '#cbd5e1', autoScale: true }},
+      timeScale: {{ borderColor: '#cbd5e1', rightOffset: 4 }},
+      handleScroll: {{ horzTouchDrag: true, vertTouchDrag: false }},
+      handleScale: {{ pinch: true, axisPressedMouseMove: true }}
+    }});
 
-  // Shaded Daily Cloud via Overlapping Area Series
-  const upArea = chart.addAreaSeries({{
-    topColor: 'rgba(66, 165, 245, 0.25)', bottomColor: 'rgba(66, 165, 245, 0.25)',
-    lineColor: 'rgba(66, 165, 245, 0.6)', lineWidth: 1, priceLineVisible: false
-  }});
-  const dnArea = chart.addAreaSeries({{
-    topColor: '#ffffff', bottomColor: '#ffffff',
-    lineColor: 'rgba(66, 165, 245, 0.6)', lineWidth: 1, priceLineVisible: false
-  }});
-  upArea.setData({json.dumps(u_data)});
-  dnArea.setData({json.dumps(d_data)});
+    const upArea = chart.addAreaSeries({{
+      topColor: 'rgba(66, 165, 245, 0.25)',
+      bottomColor: 'rgba(66, 165, 245, 0.25)',
+      lineColor: 'rgba(66, 165, 245, 0.7)',
+      lineWidth: 1, priceLineVisible: false
+    }});
+    const dnArea = chart.addAreaSeries({{
+      topColor: '#ffffff', bottomColor: '#ffffff',
+      lineColor: 'rgba(66, 165, 245, 0.7)',
+      lineWidth: 1, priceLineVisible: false
+    }});
+    upArea.setData({json.dumps(u_data)});
+    dnArea.setData({json.dumps(d_data)});
 
-  const midLine = chart.addLineSeries({{ color: '#263238', lineWidth: 2, priceLineVisible: false }});
-  const s10Line = chart.addLineSeries({{ color: '#1565c0', lineWidth: 1, priceLineVisible: false }});
-  const s125Line = chart.addLineSeries({{ color: '#ef6c00', lineWidth: 2, priceLineVisible: false }});
-  midLine.setData({json.dumps(m_data)});
-  s10Line.setData({json.dumps(s10_data)});
-  s125Line.setData({json.dumps(s125_data)});
+    const midLine = chart.addLineSeries({{ color: '#263238', lineWidth: 2, priceLineVisible: false }});
+    const s10Line = chart.addLineSeries({{ color: '#1565c0', lineWidth: 1, priceLineVisible: false }});
+    const s125Line = chart.addLineSeries({{ color: '#ef6c00', lineWidth: 2, priceLineVisible: false }});
+    midLine.setData({json.dumps(m_data)});
+    s10Line.setData({json.dumps(s10_data)});
+    s125Line.setData({json.dumps(s125_data)});
 
-  const candles = chart.addCandlestickSeries({{
-    upColor: '#16a34a', downColor: '#dc2626', borderVisible: false,
-    wickUpColor: '#16a34a', wickDownColor: '#dc2626'
+    const candles = chart.addCandlestickSeries({{
+      upColor: '#16a34a', downColor: '#dc2626', borderVisible: false,
+      wickUpColor: '#16a34a', wickDownColor: '#dc2626'
+    }});
+    candles.setData({json.dumps(c_data)});
+    chart.timeScale().setVisibleLogicalRange({{
+      from: {len(c_data) - 45}, to: {len(c_data) + 2}
+    }});
   }});
-  candles.setData({json.dumps(c_data)});
-  chart.timeScale().setVisibleLogicalRange({{ from: {len(c_data) - 45}, to: {len(c_data) + 2} }});
 </script>
+</body>
+</html>
 """
-components.html(tv_html, height=465)
-st.markdown("<div style='height: 60px;'></div>", unsafe_allow_html=True)
+components.html(tv_html, height=445)
+st.markdown("<div style='height: 70px;'></div>", unsafe_allow_html=True)
