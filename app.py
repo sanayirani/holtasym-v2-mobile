@@ -331,13 +331,18 @@ nxt_s = str(next_dt.date())
 u_data.append({"time": nxt_s, "value": float(r["ru"])})
 d_data.append({"time": nxt_s, "value": float(r["rd"])})
 m_data.append({"time": nxt_s, "value": float((r["ru"] + r["rd"]) * 0.5)})
+cdn_url = (
+    "https://jsdelivr.net/"
+    "lightweight-charts@4.1.3/dist/"
+    "lightweight-charts.standalone.production.js"
+)
 
 tv_html = """
 <!DOCTYPE html>
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="https://jsdelivr.net"></script>
+<script src="__CDN__"></script>
 </head>
 <body style="margin:0;padding:8px;background:#ffffff;font-family:sans-serif;">
 <div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:6px;">
@@ -400,6 +405,7 @@ tv_html = """
 """
 
 tv_html = (tv_html
+    .replace("__CDN__", cdn_url)
     .replace("__U_DATA__", json.dumps(u_data))
     .replace("__D_DATA__", json.dumps(d_data))
     .replace("__M_DATA__", json.dumps(m_data))
