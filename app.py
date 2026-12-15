@@ -1,0 +1,256 @@
+import streamlit as st
+import yfinance as yf
+import pandas as pd
+import numpy as np
+from itertools import product
+from datetime import timedelta, datetime
+import plotly.graph_objects as go
+
+st.set_page_config(page_title="HoltAsym_V2 Mobile", layout="wide")
+
+# Mobile-Optimized High-Contrast Light Styling
+st.markdown("""
+<style>
+  .block-container { padding-top: 1rem; padding-bottom: 2rem; max-width: 850px; }
+  .banner { padding: 14px; border-radius: 10px; font-weight: 800; font-size: 16px; text-align: center; margin: 10px 0; }
+  .card { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; margin-bottom: 10px; color: #0f172a; }
+  .mono { font-family: monospace; font-size: 13px; font-weight: 700; line-height: 1.6; }
+</style>
+""", unsafe_allow_html=True)
+
+@st.cache_data(ttl=300)
+def load_nifty_history():
+    df = yf.download("^NSEI", period="2y", interval="1d", progress=False)
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+    df = df[['Open', 'High', 'Low', 'Close']].dropna().copy()
+    tr = pd.concat([
+        df['High'] - df['Low'],
+        np.abs(df['High'] - df['Close'].shift()),
+        np.abs(df['Low'] - df['Close'].shift())
+    ], axis=1).max(axis=1)
+    df['ATR'] = tr.rolling(14).mean()
+    df['SMA10'] = df['Close'].rolling(10).mean()
+    df['SMA125'] = df['Close'].rolling(125).mean()
+    return df.iloc[130:].copy().reset_index()
+
+def get_atm_ct(ref_dt, ref_px, side):
+    strike = int(round(ref_px / 50.0) * 50)
+    opt_t = "CE" if side == 1 else "PE"
+    exp = ref_dt + timedelta(days=(1 - ref_dt.weekday()) % 7)
+    while (exp - ref_dt).days < 12:
+        exp += timedelta(days=7)
+    dte = (exp - ref_dt).days
+    return f"NIFTY {exp.strftime('%d-%b-%Y').upper()} {strike} {opt_t} ({dte} DTE)"
+
+def run_engine(df, live_spot=None):
+    closes = np.asarray(df['Close'], dtype=float)
+    atrs = np.asarray(df['ATR'], dtype=float)
+    sma10 = np.asarray(df['SMA10'], dtype=float)
+    sma125 = np.asarray(df['SMA125'], dtype=float)
+    dates = pd.to_datetime(df['Date']).tolist()
+    N = len(closes)
+
+    al, bl, ml = [0.15, 0.25, 0.35, 0.45], [0.1, 0.2, 0.3], [0.4, 0.6, 0.75, 0.9]
+    grid = list(product(al, bl, ml))
+    p_fc, p_tr, p_up, p_dn = {}, {}, {}, {}
+
+    for g_i, (a, b, m) in enumerate(grid):
+        lvl, trd = closes.copy(), np.zeros(N)
+        fcst = np.full(N, np.nan)
+        for t in range(1, N):
+            lvl[t] = a * closes[t] + (1 - a) * (lvl[t-1] + trd[t-1])
+            trd[t] = b * (lvl[t] - lvl[t-1]) + (1 - b) * trd[t-1]
+            if t + 1 < N:
+                fcst[t + 1] = lvl[t] + trd[t]
+        p_fc[g_i], p_tr[g_i] = fcst, trd
+        p_up[g_i] = fcst + np.roll(atrs, 1) * m
+        p_dn[g_i] = fcst - np.roll(atrs, 1) * m
+
+    def opt_win(end_i, side):
+        reg = (closes > sma10) if side == 1 else (closes < sma125)
+        best_sc, best_g = -1e9, 18
+        for g_i in range(len(grid)):
+            fcst, trd = p_fc[g_i], p_tr[g_i]
+            band = p_up[g_i] if side == 1 else p_dn[g_i]
+            pos, e_px, days, pnls = 0, 0.0, 0, []
+            for i in range(max(2, end_i - 125), end_i):
+                if pos != 0:
+                    days += 1
+                    ex = (closes[i] < fcst[i]) if side == 1 else (closes[i] > fcst[i])
+                    if ex or days >= 5:
+                        mv = (closes[i] - e_px) * side
+                        dlt = np.clip(0.50 + 0.00032 * mv, 0.15, 0.85)
+                        pnls.append((mv * dlt) - (days * 4.2) - 3.5)
+                        pos, days = 0, 0
+                if pos == 0:
+                    v_ok = (trd[i] > 0 and trd[i] > trd[i-1]) if side == 1 else (trd[i] < 0 and trd[i] < trd[i-1])
+                    if side == 1 and closes[i] > band[i] and reg[i] and v_ok:
+                        pos, e_px, days = 1, closes[i], 0
+                    elif side == -1 and closes[i] < band[i] and reg[i] and v_ok:
+                        if (band[i] - closes[i]) <= atrs[i-1]:
+                            pos, e_px, days = -1, closes[i], 0
+            if len(pnls) >= 3:
+                sc = float(np.mean(pnls) * np.sqrt(len(pnls)))
+                if sc > best_sc:
+                    best_sc, best_g = sc, g_i
+        return best_g
+
+    sim_s = 130
+    ce_g, pe_g = np.zeros(N, dtype=int), np.zeros(N, dtype=int)
+    curr_ce_g = opt_win(sim_s, 1)
+    lock_cnt = 0
+    for idx in range(sim_s, N):
+        if idx > sim_s and dates[idx].month != dates[idx - 1].month:
+            curr_ce_g = opt_win(idx, 1)
+            lock_cnt = 1
+        else:
+            lock_cnt += 1
+        ce_g[idx] = curr_ce_g
+
+    for idx in range(max(sim_s, N - 30), N):
+        pe_g[idx] = opt_win(idx, -1)
+
+    now_dt = datetime.now()
+    if now_dt.month != dates[-1].month:
+        live_ce_g = opt_win(N, 1)
+        lk_str = f"Day 1 of {now_dt.strftime('%b %Y')} (NEW!)"
+    else:
+        live_ce_g = ce_g[-1]
+        lk_str = f"Day {lock_cnt} of {dates[-1].strftime('%b %Y')}"
+
+    buf = 0.0005
+    pos, e_px, e_dt, days, act_ct = 0, 0.0, None, 0, ""
+    up_hist, dn_hist = np.full(N, np.nan), np.full(N, np.nan)
+
+    for i in range(max(sim_s, N - 90), N):
+        gc, gp = ce_g[i], pe_g[i]
+        fc_c, tr_c, up_c = p_fc[gc][i], p_tr[gc], p_up[gc][i]
+        fc_p, tr_p, dn_p = p_fc[gp][i], p_tr[gp], p_dn[gp][i]
+        up_hist[i], dn_hist[i] = up_c, dn_p
+
+        if i >= N - 25:
+            ce_s = (closes[i] > up_c*(1+buf)) and (closes[i] > sma10[i]) and (tr_c[i] > 0) and (tr_c[i] > tr_c[i-1])
+            pe_s = (closes[i] < dn_p*(1-buf)) and (closes[i] < sma125[i]) and (tr_p[i] < 0) and (tr_p[i] < tr_p[i-1]) and ((dn_p - closes[i]) <= atrs[i-1])
+            if pos != 0:
+                days += 1
+                if (pos == 1 and (pe_s or closes[i] < fc_c*(1-buf) or days >= 5)) or \
+                   (pos == -1 and (ce_s or closes[i] > fc_p*(1+buf) or days >= 5)):
+                    pos, days, act_ct = 0, 0, ""
+            if pos == 0:
+                if ce_s and not pe_s:
+                    pos, e_px, e_dt, days = 1, closes[i], dates[i], 0
+                    act_ct = get_atm_ct(e_dt, e_px, 1)
+                elif pe_s and not ce_s:
+                    pos, e_px, e_dt, days = -1, closes[i], dates[i], 0
+                    act_ct = get_atm_ct(e_dt, e_px, -1)
+
+    a_c, b_c, m_c = grid[live_ce_g]
+    a_p, b_p, m_p = grid[opt_win(N, -1)]
+
+    def holt_nxt(a, b):
+        sub = closes[-30:]
+        lvl, trd = float(sub.item(0)), 0.0
+        for v in sub[1:]:
+            pl = lvl
+            lvl = a * float(v) + (1 - a) * (pl + trd)
+            trd = b * (lvl - pl) + (1 - b) * trd
+        return lvl, trd, lvl + trd
+
+    lc, tc, fc = holt_nxt(a_c, b_c)
+    lp, tp, fp = holt_nxt(a_p, b_p)
+    raw_up, raw_dn = fc + atrs[-1] * m_c, fp - atrs[-1] * m_p
+    ce_tr, pe_tr = raw_up * (1 + buf), raw_dn * (1 - buf)
+    pe_max = raw_dn - atrs[-1]
+    ce_ex, pe_ex = fc * (1 - buf), fp * (1 + buf)
+
+    ce_ref = live_spot if (live_spot and live_spot > ce_tr) else ce_tr
+    pe_ref = live_spot if (live_spot and live_spot < pe_tr) else pe_tr
+    ce_ct, pe_ct = get_atm_ct(now_dt, ce_ref, 1), get_atm_ct(now_dt, pe_ref, -1)
+
+    b_txt, b_bg, b_fg = "STANDBY — ENTER 3:20 PM SPOT FOR LIVE SIGNAL", "#dbeafe", "#1e3a8a"
+    if live_spot and live_spot > 0:
+        lcl = a_c * live_spot + (1 - a_c) * (lc + tc)
+        tcl = b_c * (lcl - lc) + (1 - b_c) * tc
+        lpl = a_p * live_spot + (1 - a_p) * (lp + tp)
+        tpl = b_p * (lpl - lp) + (1 - b_p) * tp
+
+        ce_go = (live_spot > ce_tr) and (live_spot > sma10[-1]) and (tcl > 0) and (tcl > tc)
+        pe_go = (pe_max <= live_spot < pe_tr) and (live_spot < sma125[-1]) and (tpl < 0) and (tpl < tp)
+        ex_c = (pos == 1) and (live_spot < ce_ex or (days + 1) >= 5 or pe_go)
+        ex_p = (pos == -1) and (live_spot > pe_ex or (days + 1) >= 5 or ce_go)
+
+        if ex_c and pe_go: b_txt, b_bg, b_fg = f"EXIT CALL & SWITCH -> BUY {pe_ct}", "#b91c1c", "#ffffff"
+        elif ex_p and ce_go: b_txt, b_bg, b_fg = f"EXIT PUT & SWITCH -> BUY {ce_ct}", "#15803d", "#ffffff"
+        elif ex_c: b_txt, b_bg, b_fg = "ACTION: EXIT LONG CALL NOW!", "#c2410c", "#ffffff"
+        elif ex_p: b_txt, b_bg, b_fg = "ACTION: EXIT LONG PUT NOW!", "#c2410c", "#ffffff"
+        elif pos == 0 and ce_go: b_txt, b_bg, b_fg = f"ACTION: BUY {ce_ct} NOW!", "#15803d", "#ffffff"
+        elif pos == 0 and pe_go: b_txt, b_bg, b_fg = f"ACTION: BUY {pe_ct} NOW!", "#b91c1c", "#ffffff"
+        elif pos != 0: b_txt, b_bg, b_fg = f"HOLD OPEN TRADE (Session {days + 1}/5)", "#1d4ed8", "#ffffff"
+        else: b_txt, b_bg, b_fg = "STAY FLAT — NO TRIGGER HIT", "#e2e8f0", "#0f172a"
+
+    return {
+        "dt": str(dates[-1].date()), "cl": closes[-1], "s10": sma10[-1], "s125": sma125[-1],
+        "cp": f"A={a_c}, B={b_c}, M={m_c}", "pp": f"A={a_p}, B={b_p}, M={m_p}", "lk": lk_str,
+        "fc": fc, "ru": raw_up, "ct": ce_tr, "ce": ce_ex, "tc": tc, "cc": ce_ct,
+        "fp": fp, "rd": raw_dn, "pt": pe_tr, "pe": pe_ex, "pm": pe_max, "tp": tp, "pc": pe_ct,
+        "pos": pos, "ac": act_ct, "dy": days, "ep": e_px, "ed": str(e_dt.date()) if e_dt else "-",
+        "bt": b_txt, "bb": b_bg, "bf": b_fg, "up_h": up_hist, "dn_h": dn_hist
+    }
+st.markdown("### 📱 HoltAsym_V2 Mobile Terminal")
+c1, c2 = st.columns([2, 1])
+with c1:
+    spot_in = st.number_input("3:20 PM IST NIFTY Spot (0 = Close Only)", min_value=0.0, value=0.0, step=5.0)
+with c2:
+    if st.button("↻ Refresh Data", use_container_width=True):
+        st.cache_data.clear()
+
+df_h = load_nifty_history()
+r = run_engine(df_h, spot_in if spot_in > 0 else None)
+
+st.caption(f"Last Confirmed Close: **{r['dt']} ({r['cl']:.2f})** | Strike: **ATM Nearest** | Expiry: **12–19 DTE**")
+st.markdown(f"<div class='banner' style='background:{r['bb']};color:{r['bf']};'>{r['bt']}</div>", unsafe_allow_html=True)
+
+# Portfolio Card
+if r["pos"] == 1:
+    p_html = f"<span style='color:#15803d'>LONG CALL: {r['ac']}</span><br>Entry: {r['ed']} @ {r['ep']:.2f} (Day {r['dy']}/5) | Exit &lt; {r['ce']:.2f}"
+elif r["pos"] == -1:
+    p_html = f"<span style='color:#b91c1c'>LONG PUT: {r['ac']}</span><br>Entry: {r['ed']} @ {r['ep']:.2f} (Day {r['dy']}/5) | Exit &gt; {r['pe']:.2f}"
+else:
+    p_html = "FLAT — No Open Position (Waiting for 3:25 PM Trigger)"
+st.markdown(f"<div class='card'><b>PORTFOLIO STATE</b><div class='mono'>{p_html}</div></div>", unsafe_allow_html=True)
+
+# Engine Cards
+col_ce, col_pe = st.columns(2)
+with col_ce:
+    st.markdown(f"""<div class='card'><b style='color:#15803d'>CALL ENGINE (10-SMA | Monthly)</b><div class='mono'>
+    Lock Status : {r['lk']}<br>Params      : {r['cp']}<br>Daily 10-SMA: {r['s10']:.2f} (Vel {r['tc']:+.2f})<br>
+    Forecast    : {r['fc']:.2f} | Up: {r['ru']:.2f}<br>
+    <span style='color:#15803d'>BUY CE (+0.05): &gt; {r['ct']:.2f}</span><br>EXIT CE(-0.05): &lt; {r['ce']:.2f}<br>
+    <u>{r['cc']}</u></div></div>""", unsafe_allow_html=True)
+
+with col_pe:
+    st.markdown(f"""<div class='card'><b style='color:#b91c1c'>PUT ENGINE (125-SMA | Daily)</b><div class='mono'>
+    Roll Mode   : Daily Rolling (1d)<br>Params      : {r['pp']}<br>Daily 125SMA: {r['s125']:.2f} (Vel {r['tp']:+.2f})<br>
+    Forecast    : {r['fp']:.2f} | Dn: {r['rd']:.2f}<br>
+    <span style='color:#b91c1c'>BUY PE (-0.05): &lt; {r['pt']:.2f}</span><br>Max Cap (&gt;=): {r['pm']:.2f} | Ex: &gt; {r['pe']:.2f}<br>
+    <u>{r['pc']}</u></div></div>""", unsafe_allow_html=True)
+
+# Interactive Touch Candlestick Chart With Shaded Daily Cloud
+sub_df = df_h.iloc[-90:].copy()
+up_s, dn_s = r["up_h"][-90:], r["dn_h"][-90:]
+mid_s = (up_s + dn_s) * 0.5
+
+fig = go.Figure()
+fig.add_trace(go.Scatter(x=sub_df['Date'], y=up_s, line=dict(width=0), showlegend=False, hoverinfo='skip'))
+fig.add_trace(go.Scatter(x=sub_df['Date'], y=dn_s, fill='tonexty', fillcolor='rgba(66,165,245,0.22)',
+                         line=dict(width=0), name='Daily Holt Cloud'))
+fig.add_trace(go.Scatter(x=sub_df['Date'], y=mid_s, line=dict(color='#263238', width=1.5), name='Midpoint (MR)'))
+fig.add_trace(go.Scatter(x=sub_df['Date'], y=sub_df['SMA10'], line=dict(color='#1565c0', width=1.2), name='10-SMA'))
+fig.add_trace(go.Scatter(x=sub_df['Date'], y=sub_df['SMA125'], line=dict(color='#ef6c00', width=1.8), name='125-SMA'))
+fig.add_trace(go.Candlestick(x=sub_df['Date'], open=sub_df['Open'], high=sub_df['High'],
+                             low=sub_df['Low'], close=sub_df['Close'], name='NIFTY 50'))
+
+fig.update_layout(height=420, margin=dict(l=5, r=5, t=25, b=5), xaxis_rangeslider_visible=False,
+                  template='plotly_white', legend=dict(orientation="h", y=1.12))
+st.plotly_chart(fig, use_container_width=True)
