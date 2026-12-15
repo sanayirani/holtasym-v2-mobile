@@ -327,37 +327,119 @@ w_dn_d = w_dn_s.shift(1).reindex(pd.to_datetime(sub_df['Date']), method='ffill')
 
 c_data, u_data, d_data, m_data, s10_data, s125_data = list(), list(), list(), list(), list(), list()
 wu_data, wd_data = list(), list()
+st.markdown("### 📱 HoltAsym_V2 Mobile Terminal")
+c1, c2 = st.columns((2, 1))
+with c1:
+    spot_in = st.number_input("3:20 PM IST NIFTY Spot (0 = Close Only)", min_value=0.0, value=0.0, step=5.0)
+with c2:
+    if st.button("↻ Refresh Data", use_container_width=True):
+        st.cache_data.clear()
+
+df_h = load_nifty_history()
+r = run_engine(df_h, spot_in if spot_in > 0 else None)
+
+st.caption(f"Last Confirmed Close: **{r['dt']} ({r['cl']:.2f})** | Strike: **ATM Nearest** | Expiry: **12–19 DTE**")
+st.markdown(f"<div class='banner' style='background:{r['bb']};color:{r['bf']};'>{r['bt']}</div>", unsafe_allow_html=True)
+
+if r["pos"] == 1:
+    p_html = f"<span style='color:#15803d'>LONG CALL: {r['ac']}</span><br>Entry: {r['ed']} @ {r['ep']:.2f} (Day {r['dy']}/5) | Exit &lt; {r['ce']:.2f}"
+elif r["pos"] == -1:
+    p_html = f"<span style='color:#b91c1c'>LONG PUT: {r['ac']}</span><br>Entry: {r['ed']} @ {r['ep']:.2f} (Day {r['dy']}/5) | Exit &gt; {r['pe']:.2f}"
+else:
+    p_html = "FLAT — No Open Position (Waiting for 3:25 PM Trigger)"
+st.markdown(f"<div class='card'><b>PORTFOLIO STATE</b><div class='mono'>{p_html}</div></div>", unsafe_allow_html=True)
+
+col_ce, col_pe = st.columns(2)
+with col_ce:
+    st.markdown(f"""<div class='card'><b style='color:#15803d'>CALL ENGINE (10-SMA | Monthly)</b><div class='mono'>
+    Lock Status : {r['lk']}<br>Params      : {r['cp']}<br>Daily 10-SMA: {r['s10']:.2f} (Vel {r['tc']:+.2f})<br>
+    Forecast    : {r['fc']:.2f} | Up: {r['ru']:.2f}<br>
+    <span style='color:#15803d'>BUY CE (+0.05): &gt; {r['ct']:.2f}</span><br>EXIT CE(-0.05): &lt; {r['ce']:.2f}<br>
+    <u>{r['cc']}</u></div></div>""", unsafe_allow_html=True)
+
+with col_pe:
+    st.markdown(f"""<div class='card'><b style='color:#b91c1c'>PUT ENGINE (125-SMA | Daily)</b><div class='mono'>
+    Roll Mode   : Daily Rolling (1d)<br>Params      : {r['pp']}<br>Daily 125SMA: {r['s125']:.2f} (Vel {r['tp']:+.2f})<br>
+    Forecast    : {r['fp']:.2f} | Dn: {r['rd']:.2f}<br>
+    <span style='color:#b91c1c'>BUY PE (-0.05): &lt; {r['pt']:.2f}</span><br>Max Cap (&gt;=): {r['pm']:.2f} | Ex: &gt; {r['pe']:.2f}<br>
+    <u>{r['pc']}</u></div></div>""", unsafe_allow_html=True)
+
+sub_df = df_h.iloc[-120:].copy()
+up_s, dn_s = r["up_h"][-120:], r["dn_h"][-120:]
+mid_s = (up_s + dn_s) * 0.5
+
+# Compute Weekly (1W) Macro Cloud
+df_w = df_h.set_index('Date').resample('W-FRI').agg(
+    {'Open': 'first', 'High': 'max', 'Low': 'min', 'Close': 'last'}
+).dropna()
+tr_w = pd.concat([
+    df_w['High'] - df_w['Low'],
+    np.abs(df_w['High'] - df_w['Close'].shift()),
+    np.abs(df_w['Low'] - df_w['Close'].shift())
+], axis=1).max(axis=1)
+df_w['W_ATR'] = tr_w.rolling(14).mean().bfill()
+
+ac_val, bc_val, mc_val = [float(x.split('=')[1]) for x in r['cp'].split(', ')]
+ap_val, bp_val, mp_val = [float(x.split('=')[1]) for x in r['pp'].split(', ')]
+
+wc, wc_trd = float(df_w['Close'].iloc[0]), 0.0
+wp, wp_trd = float(df_w['Close'].iloc[0]), 0.0
+w_up_s = pd.Series(index=df_w.index, dtype=float)
+w_dn_s = pd.Series(index=df_w.index, dtype=float)
+
+for idx_w in range(len(df_w)):
+    if idx_w > 0:
+        plc, plp = wc, wp
+        wc = ac_val * float(df_w['Close'].iloc[idx_w]) + (1 - ac_val) * (plc + wc_trd)
+        wc_trd = bc_val * (wc - plc) + (1 - bc_val) * wc_trd
+        wp = ap_val * float(df_w['Close'].iloc[idx_w]) + (1 - ap_val) * (plp + wp_trd)
+        wp_trd = bp_val * (wp - plp) + (1 - bp_val) * wp_trd
+    w_atr_v = float(df_w['W_ATR'].iloc[idx_w])
+    w_up_s.iloc[idx_w] = (wc + wc_trd) + w_atr_v * mc_val
+    w_dn_s.iloc[idx_w] = (wp + wp_trd) - w_atr_v * mp_val
+
+w_up_d = w_up_s.shift(1).reindex(pd.to_datetime(sub_df['Date']), method='ffill').bfill()
+w_dn_d = w_dn_s.shift(1).reindex(pd.to_datetime(sub_df['Date']), method='ffill').bfill()
+
+c_data, u_data, d_data, m_data, s10_data, s125_data = list(), list(), list(), list(), list(), list()
+wu_data, wd_data = list(), list()
+
 for k in range(len(sub_df)):
-    wu_data.append({"time": dt_s, "value": float(w_up_d.iloc[k])})
-    wd_data.append({"time": dt_s, "value": float(w_dn_d.iloc[k])})
     dt_s = str(pd.to_datetime(sub_df['Date'].iloc[k]).date())
+    c_val = float(sub_df['Close'].iloc[k])
     c_data.append({
         "time": dt_s,
         "open": float(sub_df['Open'].iloc[k]),
         "high": float(sub_df['High'].iloc[k]),
         "low": float(sub_df['Low'].iloc[k]),
-        "close": float(sub_df['Close'].iloc[k])
+        "close": c_val
     })
     if not np.isnan(up_s[k]) and not np.isnan(dn_s[k]):
         u_data.append({"time": dt_s, "value": float(up_s[k])})
         d_data.append({"time": dt_s, "value": float(dn_s[k])})
         m_data.append({"time": dt_s, "value": float(mid_s[k])})
+    wu_data.append({"time": dt_s, "value": float(w_up_d.iloc[k])})
+    wd_data.append({"time": dt_s, "value": float(w_dn_d.iloc[k])})
     s10_data.append({"time": dt_s, "value": float(sub_df['SMA10'].iloc[k])})
-    s125_data.append({"time": dt_s, "value": float(sub_df['SMA125'].iloc[k])})
+    s125_val = float(sub_df['SMA125'].iloc[k])
+    if abs(s125_val - c_val) < 800:
+        s125_data.append({"time": dt_s, "value": s125_val})
 
 last_dt = pd.to_datetime(sub_df['Date'].iloc[-1])
 next_dt = last_dt + timedelta(days=1)
 while next_dt.weekday() >= 5:
     next_dt += timedelta(days=1)
 nxt_s = str(next_dt.date())
-wu_data.append({"time": nxt_s, "value": float(w_up_s.iloc[-1])})
-wd_data.append({"time": nxt_s, "value": float(w_dn_s.iloc[-1])})
+
 u_data.append({"time": nxt_s, "value": float(r["ru"])})
 d_data.append({"time": nxt_s, "value": float(r["rd"])})
 m_data.append({"time": nxt_s, "value": float((r["ru"] + r["rd"]) * 0.5)})
+wu_data.append({"time": nxt_s, "value": float(w_up_s.iloc[-1])})
+wd_data.append({"time": nxt_s, "value": float(w_dn_s.iloc[-1])})
 
 st.markdown(
     "<div style='font-size:12px;font-weight:700;color:#0f172a;margin:6px 0;'>"
+    "<span style='color:#ab47bc;'>&#9632; Weekly Cloud</span> &nbsp;"
     "<span style='color:#42a5f5;'>&#9632; Daily Cloud (+Forward)</span> &nbsp;"
     "<span style='color:#263238;'>&#8212; Midpoint (MR)</span> &nbsp;"
     "<span style='color:#1565c0;'>&#8212; 10-SMA</span> &nbsp;"
@@ -399,8 +481,7 @@ series_list = [
             "priceLineVisible": False
         }
     },
-
-   {
+    {
         "type": "Area",
         "data": u_data,
         "options": {
