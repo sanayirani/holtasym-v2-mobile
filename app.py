@@ -1,11 +1,10 @@
 import json
-import urllib.request
 from datetime import datetime, timedelta
 from itertools import product
 import numpy as np
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
+from streamlit_lightweight_charts import renderLightweightCharts
 import yfinance as yf
 
 st.set_page_config(page_title="HoltAsym_V2 Mobile", layout="wide")
@@ -48,13 +47,6 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-@st.cache_data(ttl=86400)
-def get_tv_library_js():
-    p1 = "https://jsdelivr.net/"
-    p2 = "lightweight-charts@4.1.3/dist/"
-    p3 = "lightweight-charts.standalone.production.js"
-    req = urllib.request.urlopen(p1 + p2 + p3, timeout=15)
-    return req.read().decode("utf-8")
 
 @st.cache_data(ttl=120)
 def load_nifty_history():
@@ -328,84 +320,76 @@ u_data.append({"time": nxt_s, "value": float(r["ru"])})
 d_data.append({"time": nxt_s, "value": float(r["rd"])})
 m_data.append({"time": nxt_s, "value": float((r["ru"] + r["rd"]) * 0.5)})
 
-tv_js_code = get_tv_library_js()
-
-tv_html = """
-<!DOCTYPE html>
-<html>
-<head>
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script>__TV_JS__</script>
-</head>
-<body style="margin:0;padding:8px;background:#ffffff;font-family:sans-serif;">
-<div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:6px;">
-  <span style="color:#42a5f5;">&#9632; Daily Cloud (+Forward)</span> &nbsp;
-  <span style="color:#263238;">&#8212; Midpoint (MR)</span> &nbsp;
-  <span style="color:#1565c0;">&#8212; 10-SMA</span> &nbsp;
-  <span style="color:#ef6c00;">&#8212; 125-SMA</span>
-</div>
-<div id="tv_box" style="width:100%;height:400px;"></div>
-<script>
-  const box = document.getElementById('tv_box');
-  const chart = LightweightCharts.createChart(box, {
-    width: box.clientWidth || 360,
-    height: 400,
-    layout: { background: { color: '#ffffff' }, textColor: '#0f172a' },
-    grid: { vertLines: { color: '#f1f5f9' }, horzLines: { color: '#f1f5f9' } },
-    rightPriceScale: { borderColor: '#cbd5e1', autoScale: true },
-    timeScale: { borderColor: '#cbd5e1', rightOffset: 4 },
-    handleScroll: { horzTouchDrag: true, vertTouchDrag: true },
-    handleScale: { pinch: true, axisPressedMouseMove: true, axisTouchDrag: true }
-  });
-
-  const upArea = chart.addAreaSeries({
-    topColor: 'rgba(66, 165, 245, 0.25)',
-    bottomColor: 'rgba(66, 165, 245, 0.25)',
-    lineColor: 'rgba(66, 165, 245, 0.75)',
-    lineWidth: 1, priceLineVisible: false
-  });
-  const dnArea = chart.addAreaSeries({
-    topColor: '#ffffff', bottomColor: '#ffffff',
-    lineColor: 'rgba(66, 165, 245, 0.75)',
-    lineWidth: 1, priceLineVisible: false
-  });
-  upArea.setData(__U_DATA__);
-  dnArea.setData(__D_DATA__);
-
-  const midLine = chart.addLineSeries({ color: '#263238', lineWidth: 2, priceLineVisible: false });
-  const s10Line = chart.addLineSeries({ color: '#1565c0', lineWidth: 1, priceLineVisible: false });
-  const s125Line = chart.addLineSeries({
-    color: '#ef6c00', lineWidth: 2, priceLineVisible: false,
-    autoscaleInfoProvider: () => null
-  });
-  midLine.setData(__M_DATA__);
-  s10Line.setData(__S10_DATA__);
-  s125Line.setData(__S125_DATA__);
-
-  const candles = chart.addCandlestickSeries({
-    upColor: '#16a34a', downColor: '#dc2626', borderVisible: false,
-    wickUpColor: '#16a34a', wickDownColor: '#dc2626'
-  });
-  candles.setData(__C_DATA__);
-  chart.timeScale().setVisibleLogicalRange({
-    from: __FROM_IDX__, to: __TO_IDX__
-  });
-</script>
-</body>
-</html>
-"""
-
-tv_html = (tv_html
-    .replace("__TV_JS__", tv_js_code)
-    .replace("__U_DATA__", json.dumps(u_data))
-    .replace("__D_DATA__", json.dumps(d_data))
-    .replace("__M_DATA__", json.dumps(m_data))
-    .replace("__S10_DATA__", json.dumps(s10_data))
-    .replace("__S125_DATA__", json.dumps(s125_data))
-    .replace("__C_DATA__", json.dumps(c_data))
-    .replace("__FROM_IDX__", str(len(c_data) - 45))
-    .replace("__TO_IDX__", str(len(c_data) + 3))
+st.markdown(
+    "<div style='font-size:12px;font-weight:700;color:#0f172a;margin:6px 0;'>"
+    "<span style='color:#42a5f5;'>&#9632; Daily Cloud (+Forward)</span> &nbsp;"
+    "<span style='color:#263238;'>&#8212; Midpoint (MR)</span> &nbsp;"
+    "<span style='color:#1565c0;'>&#8212; 10-SMA</span> &nbsp;"
+    "<span style='color:#ef6c00;'>&#8212; 125-SMA</span>"
+    "</div>",
+    unsafe_allow_html=True
 )
 
-components.html(tv_html, height=445)
-st.markdown("<div style='height: 70px;'></div>", unsafe_allow_html=True)
+chart_opts = {
+    "height": 420,
+    "layout": {"background": {"type": "solid", "color": "#ffffff"}, "textColor": "#0f172a"},
+    "grid": {"vertLines": {"color": "#f1f5f9"}, "horzLines": {"color": "#f1f5f9"}},
+    "rightPriceScale": {"borderColor": "#cbd5e1", "autoScale": True},
+    "timeScale": {"borderColor": "#cbd5e1", "rightOffset": 4},
+    "handleScroll": {"horzTouchDrag": True, "vertTouchDrag": True},
+    "handleScale": {"pinch": True, "axisPressedMouseMove": True, "axisTouchDrag": True}
+}
+
+series_list = [
+    {
+        "type": "Area",
+        "data": u_data,
+        "options": {
+            "topColor": "rgba(66, 165, 245, 0.25)",
+            "bottomColor": "rgba(66, 165, 245, 0.25)",
+            "lineColor": "rgba(66, 165, 245, 0.75)",
+            "lineWidth": 1,
+            "priceLineVisible": False
+        }
+    },
+    {
+        "type": "Area",
+        "data": d_data,
+        "options": {
+            "topColor": "#ffffff",
+            "bottomColor": "#ffffff",
+            "lineColor": "rgba(66, 165, 245, 0.75)",
+            "lineWidth": 1,
+            "priceLineVisible": False
+        }
+    },
+    {
+        "type": "Line",
+        "data": m_data,
+        "options": {"color": "#263238", "lineWidth": 2, "priceLineVisible": False}
+    },
+    {
+        "type": "Line",
+        "data": s10_data,
+        "options": {"color": "#1565c0", "lineWidth": 1, "priceLineVisible": False}
+    },
+    {
+        "type": "Line",
+        "data": s125_data,
+        "options": {"color": "#ef6c00", "lineWidth": 2, "priceLineVisible": False}
+    },
+    {
+        "type": "Candlestick",
+        "data": c_data,
+        "options": {
+            "upColor": "#16a34a",
+            "downColor": "#dc2626",
+            "borderVisible": False,
+            "wickUpColor": "#16a34a",
+            "wickDownColor": "#dc2626"
+        }
+    }
+]
+
+renderLightweightCharts([{"chart": chart_opts, "series": series_list}], key="holtasym_tv_chart")
+st.markdown("<div style='height: 75px;'></div>", unsafe_allow_html=True)
