@@ -20,10 +20,16 @@ st.markdown("""
 
 @st.cache_data(ttl=300)
 def load_nifty_history():
-    df = yf.download("^NSEI", period="2y", interval="1d", progress=False)
+df = yf.download("^NSEI", period="2y", interval="1d", progress=False)
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
     df = df[['Open', 'High', 'Low', 'Close']].dropna().copy()
+
+    # Pull latest 5d bars to catch today's newly closed candle immediately
+    df_recent = yf.Ticker("^NSEI").history(period="5d", interval="1d")[['Open', 'High', 'Low', 'Close']].dropna()
+    df_recent.index = df_recent.index.tz_localize(None)
+    df.index = df.index.tz_localize(None)
+    df = pd.concat([df, df_recent[~df_recent.index.isin(df.index)]]).sort_index()
     tr = pd.concat([
         df['High'] - df['Low'],
         np.abs(df['High'] - df['Close'].shift()),
