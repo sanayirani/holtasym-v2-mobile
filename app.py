@@ -50,7 +50,7 @@ st.markdown("""
 
 @st.cache_data(ttl=86400)
 def get_tv_library_js():
-    p1 = "https://jsdelivr.net"
+    p1 = "https://jsdelivr.net/"
     p2 = "lightweight-charts@4.1.3/dist/"
     p3 = "lightweight-charts.standalone.production.js"
     req = urllib.request.urlopen(p1 + p2 + p3, timeout=15)
