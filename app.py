@@ -20,7 +20,7 @@ st.markdown("""
 
 @st.cache_data(ttl=300)
 def load_nifty_history():
-df = yf.download("^NSEI", period="2y", interval="1d", progress=False)
+    df = yf.download("^NSEI", period="2y", interval="1d", progress=False)
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
     df = df[['Open', 'High', 'Low', 'Close']].dropna().copy()
