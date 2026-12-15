@@ -326,12 +326,12 @@ cdn_url = (
     "dist/lightweight-charts.standalone.production.js"
 )
 
-tv_html = f"""
+tv_html = """
 <!DOCTYPE html>
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<script src="{cdn_url}"></script>
+<script src="https://jsdelivr.net"></script>
 </head>
 <body style="margin:0;padding:8px;background:#ffffff;font-family:sans-serif;">
 <div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:6px;">
@@ -342,9 +342,9 @@ tv_html = f"""
 </div>
 <div id="tv_box" style="width:100%;height:400px;"></div>
 <script>
-  window.addEventListener('load', function() {{
+  window.addEventListener('load', function() {
     const box = document.getElementById('tv_box');
-     const chart = LightweightCharts.createChart(box, {
+    const chart = LightweightCharts.createChart(box, {
       width: box.clientWidth,
       height: 400,
       layout: { background: { color: '#ffffff' }, textColor: '#0f172a' },
@@ -354,47 +354,55 @@ tv_html = f"""
       handleScroll: { horzTouchDrag: true, vertTouchDrag: true },
       handleScale: { pinch: true, axisPressedMouseMove: true, axisTouchDrag: true }
     });
+
+    const upArea = chart.addAreaSeries({
+      topColor: 'rgba(66, 165, 245, 0.25)',
+      bottomColor: 'rgba(66, 165, 245, 0.25)',
+      lineColor: 'rgba(66, 165, 245, 0.7)',
+      lineWidth: 1, priceLineVisible: false
+    });
+    const dnArea = chart.addAreaSeries({
+      topColor: '#ffffff', bottomColor: '#ffffff',
+      lineColor: 'rgba(66, 165, 245, 0.7)',
+      lineWidth: 1, priceLineVisible: false
+    });
+    upArea.setData(__U_DATA__);
+    dnArea.setData(__D_DATA__);
+
     const midLine = chart.addLineSeries({ color: '#263238', lineWidth: 2, priceLineVisible: false });
     const s10Line = chart.addLineSeries({ color: '#1565c0', lineWidth: 1, priceLineVisible: false });
     const s125Line = chart.addLineSeries({
       color: '#ef6c00', lineWidth: 2, priceLineVisible: false,
       autoscaleInfoProvider: () => null
     });
+    midLine.setData(__M_DATA__);
+    s10Line.setData(__S10_DATA__);
+    s125Line.setData(__S125_DATA__);
 
-
-    const upArea = chart.addAreaSeries({{
-      topColor: 'rgba(66, 165, 245, 0.25)',
-      bottomColor: 'rgba(66, 165, 245, 0.25)',
-      lineColor: 'rgba(66, 165, 245, 0.7)',
-      lineWidth: 1, priceLineVisible: false
-    }});
-    const dnArea = chart.addAreaSeries({{
-      topColor: '#ffffff', bottomColor: '#ffffff',
-      lineColor: 'rgba(66, 165, 245, 0.7)',
-      lineWidth: 1, priceLineVisible: false
-    }});
-    upArea.setData({json.dumps(u_data)});
-    dnArea.setData({json.dumps(d_data)});
-
-    const midLine = chart.addLineSeries({{ color: '#263238', lineWidth: 2, priceLineVisible: false }});
-    const s10Line = chart.addLineSeries({{ color: '#1565c0', lineWidth: 1, priceLineVisible: false }});
-    const s125Line = chart.addLineSeries({{ color: '#ef6c00', lineWidth: 2, priceLineVisible: false }});
-    midLine.setData({json.dumps(m_data)});
-    s10Line.setData({json.dumps(s10_data)});
-    s125Line.setData({json.dumps(s125_data)});
-
-    const candles = chart.addCandlestickSeries({{
+    const candles = chart.addCandlestickSeries({
       upColor: '#16a34a', downColor: '#dc2626', borderVisible: false,
       wickUpColor: '#16a34a', wickDownColor: '#dc2626'
-    }});
-    candles.setData({json.dumps(c_data)});
-    chart.timeScale().setVisibleLogicalRange({{
-      from: {len(c_data) - 45}, to: {len(c_data) + 2}
-    }});
-  }});
+    });
+    candles.setData(__C_DATA__);
+    chart.timeScale().setVisibleLogicalRange({
+      from: __FROM_IDX__, to: __TO_IDX__
+    });
+  });
 </script>
 </body>
 </html>
 """
+
+tv_html = (tv_html
+    .replace("__U_DATA__", json.dumps(u_data))
+    .replace("__D_DATA__", json.dumps(d_data))
+    .replace("__M_DATA__", json.dumps(m_data))
+    .replace("__S10_DATA__", json.dumps(s10_data))
+    .replace("__S125_DATA__", json.dumps(s125_data))
+    .replace("__C_DATA__", json.dumps(c_data))
+    .replace("__FROM_IDX__", str(len(c_data) - 45))
+    .replace("__TO_IDX__", str(len(c_data) + 2))
+)
+
 components.html(tv_html, height=445)
 st.markdown("<div style='height: 70px;'></div>", unsafe_allow_html=True)
