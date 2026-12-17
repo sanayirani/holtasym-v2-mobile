@@ -50,7 +50,7 @@ st.markdown("""
 
 @st.cache_data(ttl=120)
 def load_nifty_history():
-    df = yf.download("^NSEI", period="2y", interval="1d", progress=False)
+    df = yf.download("^NSEI", period="3y", interval="1d", progress=False)
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
     df = df[['Open', 'High', 'Low', 'Close']].dropna().copy()
@@ -390,7 +390,7 @@ series_list = [
         "data": wu_data,
         "options": {
             "topColor": "rgba(171, 71, 188, 0.22)",
-            "bottomColor": "rgba(171, 71, 188, 0.22)",
+            "bottomColor": "rgba(171, 71, 188, 0.05)",
             "lineColor": "#9c27b0",
             "lineWidth": 1,
             "priceLineVisible": False
@@ -400,8 +400,8 @@ series_list = [
         "type": "Area",
         "data": wd_data,
         "options": {
-            "topColor": "#ffffff",
-            "bottomColor": "#ffffff",
+            "topColor": "rgba(255, 255, 255, 0.78)",
+            "bottomColor": "rgba(255, 255, 255, 0.78)",
             "lineColor": "#9c27b0",
             "lineWidth": 1,
             "priceLineVisible": False
@@ -411,8 +411,8 @@ series_list = [
         "type": "Area",
         "data": u_data,
         "options": {
-            "topColor": "rgba(33, 150, 243, 0.32)",
-            "bottomColor": "rgba(33, 150, 243, 0.32)",
+            "topColor": "rgba(33, 150, 243, 0.34)",
+            "bottomColor": "rgba(33, 150, 243, 0.34)",
             "lineColor": "#1e88e5",
             "lineWidth": 1,
             "priceLineVisible": False
@@ -422,8 +422,8 @@ series_list = [
         "type": "Area",
         "data": d_data,
         "options": {
-            "topColor": "#ffffff",
-            "bottomColor": "#ffffff",
+            "topColor": "rgba(255, 255, 255, 0.82)",
+            "bottomColor": "rgba(255, 255, 255, 0.82)",
             "lineColor": "#1e88e5",
             "lineWidth": 1,
             "priceLineVisible": False
@@ -456,7 +456,6 @@ series_list = [
         }
     }
 ]
-
 
 
 renderLightweightCharts([{"chart": chart_opts, "series": series_list}], key="holtasym_tv_chart")
