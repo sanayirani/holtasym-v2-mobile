@@ -389,20 +389,18 @@ series_list = [
         "type": "Area",
         "data": wu_data,
         "options": {
-            "topColor": "rgba(171, 71, 188, 0.14)",
-            "bottomColor": "rgba(171, 71, 188, 0.14)",
-            "lineColor": "rgba(171, 71, 188, 0.55)",
+            "topColor": "rgba(171, 71, 188, 0.22)",
+            "bottomColor": "rgba(171, 71, 188, 0.04)",
+            "lineColor": "#9c27b0",
             "lineWidth": 1,
             "priceLineVisible": False
         }
     },
     {
-        "type": "Area",
+        "type": "Line",
         "data": wd_data,
         "options": {
-            "topColor": "#ffffff",
-            "bottomColor": "#ffffff",
-            "lineColor": "rgba(171, 71, 188, 0.55)",
+            "color": "#9c27b0",
             "lineWidth": 1,
             "priceLineVisible": False
         }
@@ -411,9 +409,9 @@ series_list = [
         "type": "Area",
         "data": u_data,
         "options": {
-            "topColor": "rgba(66, 165, 245, 0.25)",
-            "bottomColor": "rgba(66, 165, 245, 0.25)",
-            "lineColor": "rgba(66, 165, 245, 0.75)",
+            "topColor": "rgba(66, 165, 245, 0.28)",
+            "bottomColor": "rgba(66, 165, 245, 0.28)",
+            "lineColor": "rgba(66, 165, 245, 0.85)",
             "lineWidth": 1,
             "priceLineVisible": False
         }
@@ -424,7 +422,7 @@ series_list = [
         "options": {
             "topColor": "#ffffff",
             "bottomColor": "#ffffff",
-            "lineColor": "rgba(66, 165, 245, 0.75)",
+            "lineColor": "rgba(66, 165, 245, 0.85)",
             "lineWidth": 1,
             "priceLineVisible": False
         }
@@ -456,6 +454,7 @@ series_list = [
         }
     }
 ]
+
 
 renderLightweightCharts([{"chart": chart_opts, "series": series_list}], key="holtasym_tv_chart")
 st.markdown("<div style='height: 75px;'></div>", unsafe_allow_html=True)
