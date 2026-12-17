@@ -331,6 +331,34 @@ w_dn_d = w_dn_s.shift(1).reindex(pd.to_datetime(sub_df['Date']), method='ffill')
 c_data, u_data, d_data, m_data, s10_data, s125_data = list(), list(), list(), list(), list(), list()
 wu_data, wd_data = list(), list()
 
+# 4-Tier Interval Series for True Combined Overlap & Zero Bottom Bleed
+t1_floor = list()      # Solid #ffffff mask strictly below min(w_dn, d_dn)
+t2_low_w = list()      # Lavender-only lower extension
+t2_low_d = list()      # Sky-Blue-only lower extension
+t3_overlap = list()    # Combined Lavender + Blue overlap zone
+t4_high_w = list()     # Lavender-only upper extension
+t4_high_d = list()     # Sky-Blue-only upper extension
+
+def push_bar_intervals(dt_str, du, dd, wu, wd):
+    low_min = min(du, dd, wu, wd)
+    low_max = max(min(du, dd), min(wu, wd))
+    high_min = min(max(du, dd), max(wu, wd))
+    high_max = max(du, dd, wu, wd)
+
+    t1_floor.append({"time": dt_str, "value": low_min})
+
+    # Lower non-overlapping extension (between low_min and low_max)
+    t2_low_w.append({"time": dt_str, "value": low_max if wd < dd else low_min})
+    t2_low_d.append({"time": dt_str, "value": low_max if dd < wd else low_min})
+
+    # Middle overlap zone (between low_max and high_min)
+    ov_top = max(low_max, high_min)
+    t3_overlap.append({"time": dt_str, "value": ov_top})
+
+    # Upper non-overlapping extension (between high_min and high_max)
+    t4_high_w.append({"time": dt_str, "value": high_max if wu > du else high_min})
+    t4_high_d.append({"time": dt_str, "value": high_max if du > wu else high_min})
+
 for k in range(len(sub_df)):
     dt_s = str(pd.to_datetime(sub_df['Date'].iloc[k]).date())
     c_val = float(sub_df['Close'].iloc[k])
@@ -341,33 +369,45 @@ for k in range(len(sub_df)):
         "low": float(sub_df['Low'].iloc[k]),
         "close": c_val
     })
+    wu_v, wd_v = float(w_up_d.iloc[k]), float(w_dn_d.iloc[k])
+    wu_data.append({"time": dt_s, "value": wu_v})
+    wd_data.append({"time": dt_s, "value": wd_v})
+
     if not np.isnan(up_s[k]) and not np.isnan(dn_s[k]):
-        u_data.append({"time": dt_s, "value": float(up_s[k])})
-        d_data.append({"time": dt_s, "value": float(dn_s[k])})
+        du_v, dd_v = float(up_s[k]), float(dn_s[k])
+        u_data.append({"time": dt_s, "value": du_v})
+        d_data.append({"time": dt_s, "value": dd_v})
         m_data.append({"time": dt_s, "value": float(mid_s[k])})
-    wu_data.append({"time": dt_s, "value": float(w_up_d.iloc[k])})
-    wd_data.append({"time": dt_s, "value": float(w_dn_d.iloc[k])})
+        push_bar_intervals(dt_s, du_v, dd_v, wu_v, wd_v)
+    else:
+        push_bar_intervals(dt_s, wu_v, wd_v, wu_v, wd_v)
+
     s10_data.append({"time": dt_s, "value": float(sub_df['SMA10'].iloc[k])})
-    # Plot unbroken 125-SMA across every date
     s125_data.append({"time": dt_s, "value": float(sub_df['SMA125'].iloc[k])})
 
+# Forward Forecast Candle (+1 Session)
 last_dt = pd.to_datetime(sub_df['Date'].iloc[-1])
 next_dt = last_dt + timedelta(days=1)
 while next_dt.weekday() >= 5:
     next_dt += timedelta(days=1)
 nxt_s = str(next_dt.date())
 
-u_data.append({"time": nxt_s, "value": float(r["ru"])})
-d_data.append({"time": nxt_s, "value": float(r["rd"])})
-m_data.append({"time": nxt_s, "value": float((r["ru"] + r["rd"]) * 0.5)})
-wu_data.append({"time": nxt_s, "value": float(w_up_s.iloc[-1])})
-wd_data.append({"time": nxt_s, "value": float(w_dn_s.iloc[-1])})
+du_nxt, dd_nxt = float(r["ru"]), float(r["rd"])
+wu_nxt, wd_nxt = float(w_up_s.iloc[-1]), float(w_dn_s.iloc[-1])
+
+u_data.append({"time": nxt_s, "value": du_nxt})
+d_data.append({"time": nxt_s, "value": dd_nxt})
+m_data.append({"time": nxt_s, "value": (du_nxt + dd_nxt) * 0.5})
+wu_data.append({"time": nxt_s, "value": wu_nxt})
+wd_data.append({"time": nxt_s, "value": wd_nxt})
+push_bar_intervals(nxt_s, du_nxt, dd_nxt, wu_nxt, wd_nxt)
 
 st.markdown(
     "<div style='font-size:12px;font-weight:700;color:#0f172a;margin:6px 0;'>"
-    "<span style='color:#ab47bc;'>&#9632; Weekly Cloud</span> &nbsp;"
-    "<span style='color:#42a5f5;'>&#9632; Daily Cloud (+Forward)</span> &nbsp;"
-    "<span style='color:#263238;'>&#8212; Midpoint (MR)</span> &nbsp;"
+    "<span style='color:#ab47bc;'>&#9632; Weekly</span> &nbsp;"
+    "<span style='color:#2196f3;'>&#9632; Daily</span> &nbsp;"
+    "<span style='color:#673ab7;'>&#9632; Overlap</span> &nbsp;"
+    "<span style='color:#263238;'>&#8212; Midpoint</span> &nbsp;"
     "<span style='color:#1565c0;'>&#8212; 10-SMA</span> &nbsp;"
     "<span style='color:#ef6c00;'>&#8212; 125-SMA</span>"
     "</div>",
@@ -384,79 +424,45 @@ chart_opts = {
     "handleScale": {"pinch": True, "axisPressedMouseMove": True, "axisTouchDrag": True}
 }
 
+# Render from highest ceiling down to lowest floor, then mask below t1_floor once!
+def area_layer(data_pts, rgba_fill):
+    return {
+        "type": "Area",
+        "data": data_pts,
+        "options": {
+            "topColor": rgba_fill,
+            "bottomColor": rgba_fill,
+            "lineColor": "rgba(0,0,0,0)",
+            "lineWidth": 0,
+            "priceLineVisible": False,
+            "lastValueVisible": False
+        }
+    }
+
 series_list = [
-    {
-        "type": "Area",
-        "data": wu_data,
-        "options": {
-            "topColor": "rgba(171, 71, 188, 0.22)",
-            "bottomColor": "rgba(171, 71, 188, 0.05)",
-            "lineColor": "#9c27b0",
-            "lineWidth": 1,
-            "priceLineVisible": False
-        }
-    },
-    {
-        "type": "Area",
-        "data": wd_data,
-        "options": {
-            "topColor": "rgba(255, 255, 255, 0.78)",
-            "bottomColor": "rgba(255, 255, 255, 0.78)",
-            "lineColor": "#9c27b0",
-            "lineWidth": 1,
-            "priceLineVisible": False
-        }
-    },
-    {
-        "type": "Area",
-        "data": u_data,
-        "options": {
-            "topColor": "rgba(33, 150, 243, 0.34)",
-            "bottomColor": "rgba(33, 150, 243, 0.34)",
-            "lineColor": "#1e88e5",
-            "lineWidth": 1,
-            "priceLineVisible": False
-        }
-    },
-    {
-        "type": "Area",
-        "data": d_data,
-        "options": {
-            "topColor": "rgba(255, 255, 255, 0.82)",
-            "bottomColor": "rgba(255, 255, 255, 0.82)",
-            "lineColor": "#1e88e5",
-            "lineWidth": 1,
-            "priceLineVisible": False
-        }
-    },
-    {
-        "type": "Line",
-        "data": m_data,
-        "options": {"color": "#263238", "lineWidth": 2, "priceLineVisible": False}
-    },
-    {
-        "type": "Line",
-        "data": s10_data,
-        "options": {"color": "#1565c0", "lineWidth": 1, "priceLineVisible": False}
-    },
-    {
-        "type": "Line",
-        "data": s125_data,
-        "options": {"color": "#ef6c00", "lineWidth": 2, "priceLineVisible": False}
-    },
+    area_layer(t4_high_w, "rgba(171, 71, 188, 0.22)"),   # Upper Weekly-only
+    area_layer(t4_high_d, "rgba(33, 150, 243, 0.26)"),   # Upper Daily-only
+    area_layer(t3_overlap, "rgba(103, 58, 183, 0.30)"),  # Combined Overlap Blend
+    area_layer(t2_low_w, "rgba(171, 71, 188, 0.22)"),    # Lower Weekly-only
+    area_layer(t2_low_d, "rgba(33, 150, 243, 0.26)"),    # Lower Daily-only
+    area_layer(t1_floor, "#ffffff"),                     # Clean white erase below lowest cloud
+    {"type": "Line", "data": wu_data, "options": {"color": "#9c27b0", "lineWidth": 1, "priceLineVisible": False}},
+    {"type": "Line", "data": wd_data, "options": {"color": "#9c27b0", "lineWidth": 1, "priceLineVisible": False}},
+    {"type": "Line", "data": u_data,  "options": {"color": "#1e88e5", "lineWidth": 1, "priceLineVisible": False}},
+    {"type": "Line", "data": d_data,  "options": {"color": "#1e88e5", "lineWidth": 1, "priceLineVisible": False}},
+    {"type": "Line", "data": m_data,  "options": {"color": "#263238", "lineWidth": 2, "priceLineVisible": False}},
+    {"type": "Line", "data": s10_data,  "options": {"color": "#1565c0", "lineWidth": 1, "priceLineVisible": False}},
+    {"type": "Line", "data": s125_data, "options": {"color": "#ef6c00", "lineWidth": 2, "priceLineVisible": False}},
     {
         "type": "Candlestick",
         "data": c_data,
         "options": {
-            "upColor": "#16a34a",
-            "downColor": "#dc2626",
-            "borderVisible": False,
-            "wickUpColor": "#16a34a",
-            "wickDownColor": "#dc2626"
+            "upColor": "#16a34a", "downColor": "#dc2626", "borderVisible": False,
+            "wickUpColor": "#16a34a", "wickDownColor": "#dc2626"
         }
     }
 ]
 
-
 renderLightweightCharts([{"chart": chart_opts, "series": series_list}], key="holtasym_tv_chart")
 st.markdown("<div style='height: 75px;'></div>", unsafe_allow_html=True)
+
