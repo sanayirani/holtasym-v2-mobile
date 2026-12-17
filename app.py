@@ -473,11 +473,13 @@ chart.timeScale().setVisibleLogicalRange({ from: __FROM__, to: __TO__ });
 </body>
 </html>
 """
-u1 = "https://jsdelivr.net/npm/"
-u2 = "lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"
+p1 = "https://" + "cdn.jsdelivr.net"
+p2 = "/npm/lightweight-charts@4.1.3/"
+p3 = "dist/lightweight-charts.standalone.production.js"
+full_cdn = p1 + p2 + p3
 
 html_out = (html_tpl
-    .replace("__CDN__", u1 + u2)
+    .replace("__CDN__", full_cdn)
     .replace("__WU__", json.dumps(wu_pts))
     .replace("__WD__", json.dumps(wd_pts))
     .replace("__U__", json.dumps(u_pts))
