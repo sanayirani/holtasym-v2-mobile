@@ -347,7 +347,7 @@ def push_bar_intervals(dt_str, du, dd, wu, wd):
     high_max = max(du, dd, wu, wd)
 
     t1_floor.append({"time": dt_str, "value": low_min})
-    t_gap_mask.append({"time": dt_str, "value": low_max if high_min > low_max else high_min})
+    t_gap_mask.append({"time": dt_str, "value": high_min})
 
     # Lower extension (Strictly Weekly Lavender OR Daily Sky Blue)
     t2_low_w.append({"time": dt_str, "value": low_max if wd < dd else low_min})
@@ -446,10 +446,10 @@ def area_layer(data_pts, rgba_fill):
 series_list = [
     area_layer(t4_high_w, "rgba(171, 71, 188, 0.18)"),   # Soft Lavender (Weekly Top)
     area_layer(t4_high_d, "rgba(33, 150, 243, 0.24)"),   # Sky Blue (Daily Top)
-    area_layer(t3_overlap, "rgba(103, 58, 183, 0.28)"),  # True Overlap Blend Only
-    area_layer(t_gap_mask, "#ffffff"),
-    area_layer(t2_low_w, "rgba(171, 71, 188, 0.18)"),    # Soft Lavender (Weekly Bottom - Same Color)
-    area_layer(t2_low_d, "rgba(33, 150, 243, 0.24)"),    # Sky Blue (Daily Bottom - Same Color)
+    area_layer(t_gap_mask, "#ffffff"),                   # Erases everything below high_min (leaves empty gap pure white)
+    area_layer(t3_overlap, "rgba(103, 58, 183, 0.28)"),  # Paints overlap ONLY when high_min > low_max
+    area_layer(t2_low_w, "rgba(171, 71, 188, 0.18)"),    # Soft Lavender (Weekly Bottom)
+    area_layer(t2_low_d, "rgba(33, 150, 243, 0.24)"),    # Sky Blue (Daily Bottom)
     area_layer(t1_floor, "#ffffff"),                     # Clean white below lowest cloud
     {"type": "Line", "data": wu_data, "options": {"color": "#ab47bc", "lineWidth": 1, "priceLineVisible": False}},
     {"type": "Line", "data": wd_data, "options": {"color": "#ab47bc", "lineWidth": 1, "priceLineVisible": False}},
