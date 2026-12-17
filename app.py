@@ -331,155 +331,165 @@ w_dn_d = w_dn_s.shift(1).reindex(pd.to_datetime(sub_df['Date']), method='ffill')
 c_data, u_data, d_data, m_data, s10_data, s125_data = list(), list(), list(), list(), list(), list()
 wu_data, wd_data = list(), list()
 
-t1_floor = list()        # White mask below lowest edge
-t2_low_w = list()        # Lavender lower cloud
-t2_low_d = list()        # Sky Blue lower cloud
-t_overlap_floor = list() # White mask below overlap
-t3_overlap = list()      # Combined Indigo-Violet overlap
-t_gap_mask = list()      # White mask between separated clouds
-t4_high_w = list()       # Lavender upper cloud
-t4_high_d = list()       # Sky Blue upper cloud
+import streamlit.components.v1 as components
 
-def push_bar_intervals(ts_val, du, dd, wu, wd):
-    b_floor = min(dd, wd)
-    low_top = min(du, wu)
-    high_bot = max(dd, wd)
-    t_ceil = max(du, wu)
+# Prepare clean daily + forward points (no artificial crossing splits needed!)
+u_pts, d_pts, wu_pts, wd_pts, m_pts, s10_pts, s125_pts, c_pts = list(), list(), list(), list(), list(), list(), list(), list()
 
-    t1_floor.append({"time": ts_val, "value": b_floor})
-    t2_low_w.append({"time": ts_val, "value": low_top if wd < dd else b_floor})
-    t2_low_d.append({"time": ts_val, "value": low_top if dd < wd else b_floor})
-    t_overlap_floor.append({"time": ts_val, "value": high_bot})
-    t3_overlap.append({"time": ts_val, "value": low_top if low_top > high_bot else high_bot})
-    t_gap_mask.append({"time": ts_val, "value": high_bot if high_bot > low_top else b_floor})
-    t4_high_w.append({"time": ts_val, "value": t_ceil if wu > du else high_bot})
-    t4_high_d.append({"time": ts_val, "value": t_ceil if du > wu else high_bot})
-
-# Build chronological list of all daily + forward forecast points
-raw_pts = list()
 for k in range(len(sub_df)):
-    dt_obj = pd.to_datetime(sub_df['Date'].iloc[k])
-    ts_sec = int(dt_obj.timestamp())
-    c_val = float(sub_df['Close'].iloc[k])
-    c_data.append({
-        "time": ts_sec,
+    dt_s = str(pd.to_datetime(sub_df['Date'].iloc[k]).date())
+    c_pts.append({
+        "time": dt_s,
         "open": float(sub_df['Open'].iloc[k]),
         "high": float(sub_df['High'].iloc[k]),
         "low": float(sub_df['Low'].iloc[k]),
-        "close": c_val
+        "close": float(sub_df['Close'].iloc[k])
     })
-    s10_data.append({"time": ts_sec, "value": float(sub_df['SMA10'].iloc[k])})
-    s125_data.append({"time": ts_sec, "value": float(sub_df['SMA125'].iloc[k])})
-
-    wu_v, wd_v = float(w_up_d.iloc[k]), float(w_dn_d.iloc[k])
+    s10_pts.append({"time": dt_s, "value": float(sub_df['SMA10'].iloc[k])})
+    s125_pts.append({"time": dt_s, "value": float(sub_df['SMA125'].iloc[k])})
+    wu_pts.append({"time": dt_s, "value": float(w_up_d.iloc[k])})
+    wd_pts.append({"time": dt_s, "value": float(w_dn_d.iloc[k])})
     if not np.isnan(up_s[k]) and not np.isnan(dn_s[k]):
-        du_v, dd_v, m_v = float(up_s[k]), float(dn_s[k]), float(mid_s[k])
-    else:
-        du_v, dd_v, m_v = wu_v, wd_v, (wu_v + wd_v) * 0.5
-    raw_pts.append((ts_sec, du_v, dd_v, wu_v, wd_v, m_v))
+        u_pts.append({"time": dt_s, "value": float(up_s[k])})
+        d_pts.append({"time": dt_s, "value": float(dn_s[k])})
+        m_pts.append({"time": dt_s, "value": float(mid_s[k])})
 
-# Append +1 Day Forward Forecast Candle
 last_dt = pd.to_datetime(sub_df['Date'].iloc[-1])
 next_dt = last_dt + timedelta(days=1)
 while next_dt.weekday() >= 5:
     next_dt += timedelta(days=1)
-nxt_ts = int(next_dt.timestamp())
+nxt_s = str(next_dt.date())
 
-du_nxt, dd_nxt = float(r["ru"]), float(r["rd"])
-wu_nxt, wd_nxt = float(w_up_s.iloc[-1]), float(w_dn_s.iloc[-1])
-raw_pts.append((nxt_ts, du_nxt, dd_nxt, wu_nxt, wd_nxt, (du_nxt + dd_nxt) * 0.5))
+u_pts.append({"time": nxt_s, "value": float(r["ru"])})
+d_pts.append({"time": nxt_s, "value": float(r["rd"])})
+m_pts.append({"time": nxt_s, "value": float((r["ru"] + r["rd"]) * 0.5)})
+wu_pts.append({"time": nxt_s, "value": float(w_up_s.iloc[-1])})
+wd_pts.append({"time": nxt_s, "value": float(w_dn_s.iloc[-1])})
 
-# Emit exact crossing vertices between consecutive bars so fills never notch
-for idx_p in range(len(raw_pts)):
-    t1, du1, dd1, wu1, wd1, m1 = raw_pts[idx_p]
-    if idx_p > 0:
-        t0, du0, dd0, wu0, wd0, _ = raw_pts[idx_p - 1]
-        alphas = list()
-        for (a0, b0, a1, b1) in ((du0, wu0, du1, wu1), (dd0, wd0, dd1, wd1), (du0, wd0, du1, wd1), (dd0, wu0, dd1, wu1)):
-            d0, d1 = a0 - b0, a1 - b1
-            if (d0 < 0 and d1 > 0) or (d0 > 0 and d1 < 0):
-                alphas.append(d0 / (d0 - d1))
-        for al_v in sorted(set(round(x, 4) for x in alphas if 0.01 < x < 0.99)):
-            tc = int(t0 + al_v * (t1 - t0))
-            if t0 < tc < t1:
-                duc = du0 + al_v * (du1 - du0)
-                ddc = dd0 + al_v * (dd1 - dd0)
-                wuc = wu0 + al_v * (wu1 - wu0)
-                wdc = wd0 + al_v * (wd1 - wd0)
-                u_data.append({"time": tc, "value": duc})
-                d_data.append({"time": tc, "value": ddc})
-                wu_data.append({"time": tc, "value": wuc})
-                wd_data.append({"time": tc, "value": wdc})
-                push_bar_intervals(tc, duc, ddc, wuc, wdc)
+html_tpl = """
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="__CDN__"></script>
+</head>
+<body style="margin:0;padding:4px;background:#ffffff;font-family:sans-serif;">
+<div style="font-size:12px;font-weight:700;color:#0f172a;margin-bottom:6px;">
+  <span style="color:#ab47bc;">&#9632; Weekly Cloud</span> &nbsp;
+  <span style="color:#2196f3;">&#9632; Daily Cloud</span> &nbsp;
+  <span style="color:#263238;">&#8212; Midpoint</span> &nbsp;
+  <span style="color:#1565c0;">&#8212; 10-SMA</span> &nbsp;
+  <span style="color:#ef6c00;">&#8212; 125-SMA</span>
+</div>
+<div id="tv" style="width:100%;height:420px;"></div>
+<script>
+const el = document.getElementById('tv');
+const chart = LightweightCharts.createChart(el, {
+  width: el.clientWidth || 360,
+  height: 420,
+  layout: { background: { type: 'solid', color: '#ffffff' }, textColor: '#0f172a' },
+  grid: { vertLines: { color: '#f1f5f9' }, horzLines: { color: '#f1f5f9' } },
+  rightPriceScale: { borderColor: '#cbd5e1', autoScale: true },
+  timeScale: { borderColor: '#cbd5e1', rightOffset: 4 },
+  handleScroll: { horzTouchDrag: true, vertTouchDrag: true },
+  handleScale: { pinch: true, axisPressedMouseMove: true, axisTouchDrag: true }
+});
 
-    u_data.append({"time": t1, "value": du1})
-    d_data.append({"time": t1, "value": dd1})
-    wu_data.append({"time": t1, "value": wu1})
-    wd_data.append({"time": t1, "value": wd1})
-    m_data.append({"time": t1, "value": m1})
-    push_bar_intervals(t1, du1, dd1, wu1, wd1)
-
-st.markdown(
-    "<div style='font-size:12px;font-weight:700;color:#0f172a;margin:6px 0;'>"
-    "<span style='color:#ab47bc;'>&#9632; Weekly</span> &nbsp;"
-    "<span style='color:#2196f3;'>&#9632; Daily</span> &nbsp;"
-    "<span style='color:#673ab7;'>&#9632; Overlap</span> &nbsp;"
-    "<span style='color:#263238;'>&#8212; Midpoint</span> &nbsp;"
-    "<span style='color:#1565c0;'>&#8212; 10-SMA</span> &nbsp;"
-    "<span style='color:#ef6c00;'>&#8212; 125-SMA</span>"
-    "</div>",
-    unsafe_allow_html=True
-)
-
-chart_opts = {
-    "height": 420,
-    "layout": {"background": {"type": "solid", "color": "#ffffff"}, "textColor": "#0f172a"},
-    "grid": {"vertLines": {"color": "#f1f5f9"}, "horzLines": {"color": "#f1f5f9"}},
-    "rightPriceScale": {"borderColor": "#cbd5e1", "autoScale": True},
-    "timeScale": {"borderColor": "#cbd5e1", "rightOffset": 4},
-    "handleScroll": {"horzTouchDrag": True, "vertTouchDrag": True},
-    "handleScale": {"pinch": True, "axisPressedMouseMove": True, "axisTouchDrag": True}
+// True Closed-Polygon Canvas Renderer (Zero White Masks, True Native Alpha Blending)
+class CloudBandPrimitive {
+  constructor(upData, dnData, fillStyle) {
+    this._up = upData;
+    this._dn = dnData;
+    this._fill = fillStyle;
+  }
+  updateAllViews() {}
+  paneViews() {
+    return [{
+      renderer: () => ({
+        draw: (target) => {
+          target.useBitmapCoordinateSpace(scope => {
+            const ctx = scope.context;
+            const ts = chart.timeScale();
+            const series = this._series;
+            if (!series || this._up.length < 2) return;
+            ctx.save();
+            ctx.beginPath();
+            let started = false;
+            for (let i = 0; i < this._up.length; i++) {
+              const x = ts.timeToCoordinate(this._up[i].time);
+              const y = series.priceToCoordinate(this._up[i].value);
+              if (x !== null && y !== null) {
+                const bx = x * scope.horizontalPixelRatio;
+                const by = y * scope.verticalPixelRatio;
+                if (!started) { ctx.moveTo(bx, by); started = true; }
+                else ctx.lineTo(bx, by);
+              }
+            }
+            for (let i = this._dn.length - 1; i >= 0; i--) {
+              const x = ts.timeToCoordinate(this._dn[i].time);
+              const y = series.priceToCoordinate(this._dn[i].value);
+              if (x !== null && y !== null) {
+                ctx.lineTo(x * scope.horizontalPixelRatio, y * scope.verticalPixelRatio);
+              }
+            }
+            ctx.closePath();
+            ctx.fillStyle = this._fill;
+            ctx.fill();
+            ctx.restore();
+          });
+        }
+      })
+    }];
+  }
+  attached(param) { this._series = param.series; }
 }
 
-def area_layer(data_pts, rgba_fill):
-    return {
-        "type": "Area",
-        "data": data_pts,
-        "options": {
-            "topColor": rgba_fill,
-            "bottomColor": rgba_fill,
-            "lineColor": "rgba(0,0,0,0)",
-            "lineWidth": 0,
-            "priceLineVisible": False,
-            "lastValueVisible": False
-        }
-    }
+const wuLine = chart.addLineSeries({ color: '#ab47bc', lineWidth: 1, priceLineVisible: false });
+const wdLine = chart.addLineSeries({ color: '#ab47bc', lineWidth: 1, priceLineVisible: false });
+wuLine.setData(__WU__);
+wdLine.setData(__WD__);
+wuLine.attachPrimitive(new CloudBandPrimitive(__WU__, __WD__, 'rgba(171, 71, 188, 0.16)'));
 
-series_list = [
-    area_layer(t4_high_w, "rgba(171, 71, 188, 0.18)"),   # Upper Weekly Lavender
-    area_layer(t4_high_d, "rgba(33, 150, 243, 0.24)"),   # Upper Daily Sky Blue
-    area_layer(t_gap_mask, "#ffffff"),                   # White erase below upper cloud
-    area_layer(t3_overlap, "rgba(103, 58, 183, 0.28)"),  # True Overlap Blend
-    area_layer(t_overlap_floor, "#ffffff"),              # White erase below overlap
-    area_layer(t2_low_w, "rgba(171, 71, 188, 0.18)"),    # Lower Weekly Lavender
-    area_layer(t2_low_d, "rgba(33, 150, 243, 0.24)"),    # Lower Daily Sky Blue
-    area_layer(t1_floor, "#ffffff"),                     # White erase below lowest cloud
-    {"type": "Line", "data": wu_data, "options": {"color": "#ab47bc", "lineWidth": 1, "priceLineVisible": False}},
-    {"type": "Line", "data": wd_data, "options": {"color": "#ab47bc", "lineWidth": 1, "priceLineVisible": False}},
-    {"type": "Line", "data": u_data,  "options": {"color": "#2196f3", "lineWidth": 1, "priceLineVisible": False}},
-    {"type": "Line", "data": d_data,  "options": {"color": "#2196f3", "lineWidth": 1, "priceLineVisible": False}},
-    {"type": "Line", "data": m_data,  "options": {"color": "#263238", "lineWidth": 2, "priceLineVisible": False}},
-    {"type": "Line", "data": s10_data,  "options": {"color": "#1565c0", "lineWidth": 1, "priceLineVisible": False}},
-    {"type": "Line", "data": s125_data, "options": {"color": "#ef6c00", "lineWidth": 2, "priceLineVisible": False}},
-    {
-        "type": "Candlestick",
-        "data": c_data,
-        "options": {
-            "upColor": "#16a34a", "downColor": "#dc2626", "borderVisible": False,
-            "wickUpColor": "#16a34a", "wickDownColor": "#dc2626"
-        }
-    }
-]
+const uLine = chart.addLineSeries({ color: '#2196f3', lineWidth: 1, priceLineVisible: false });
+const dLine = chart.addLineSeries({ color: '#2196f3', lineWidth: 1, priceLineVisible: false });
+uLine.setData(__U__);
+dLine.setData(__D__);
+uLine.attachPrimitive(new CloudBandPrimitive(__U__, __D__, 'rgba(33, 150, 243, 0.24)'));
 
-renderLightweightCharts([{"chart": chart_opts, "series": series_list}], key="holtasym_tv_chart")
+const mLine = chart.addLineSeries({ color: '#263238', lineWidth: 2, priceLineVisible: false });
+const s10Line = chart.addLineSeries({ color: '#1565c0', lineWidth: 1, priceLineVisible: false });
+const s125Line = chart.addLineSeries({ color: '#ef6c00', lineWidth: 2, priceLineVisible: false });
+mLine.setData(__M__);
+s10Line.setData(__S10__);
+s125Line.setData(__S125__);
+
+const candles = chart.addCandlestickSeries({
+  upColor: '#16a34a', downColor: '#dc2626', borderVisible: false,
+  wickUpColor: '#16a34a', wickDownColor: '#dc2626'
+});
+candles.setData(__C__);
+chart.timeScale().setVisibleLogicalRange({ from: __FROM__, to: __TO__ });
+</script>
+</body>
+</html>
+"""
+u1 = "https://jsdelivr.net/npm/"
+u2 = "lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"
+
+html_out = (html_tpl
+    .replace("__CDN__", u1 + u2)
+    .replace("__WU__", json.dumps(wu_pts))
+    .replace("__WD__", json.dumps(wd_pts))
+    .replace("__U__", json.dumps(u_pts))
+    .replace("__D__", json.dumps(d_pts))
+    .replace("__M__", json.dumps(m_pts))
+    .replace("__S10__", json.dumps(s10_pts))
+    .replace("__S125__", json.dumps(s125_pts))
+    .replace("__C__", json.dumps(c_pts))
+    .replace("__FROM__", str(len(c_pts) - 55))
+    .replace("__TO__", str(len(c_pts) + 3))
+)
+
+components.html(html_out, height=460)
 st.markdown("<div style='height: 75px;'></div>", unsafe_allow_html=True)
+
