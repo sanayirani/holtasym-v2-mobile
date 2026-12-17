@@ -291,8 +291,8 @@ with col_pe:
     <u>{r['pc']}</u></div></div>""", unsafe_allow_html=True)
 
 # Use ALL available historical bars (full ~1.5-2 year range)
-sub_df = df_h.copy()
-up_s, dn_s = r["up_h"], r["dn_h"]
+sub_df = df_h.iloc[130:].copy()
+up_s, dn_s = r["up_h"][130:], r["dn_h"][130:]
 mid_s = (up_s + dn_s) * 0.5
 
 # Compute Weekly (1W) Macro Cloud
