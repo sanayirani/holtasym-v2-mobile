@@ -342,19 +342,28 @@ t4_high_w = list()       # Lavender upper cloud
 t4_high_d = list()       # Sky Blue upper cloud
 
 def push_bar_intervals(dt_str, du, dd, wu, wd):
-    low_min = min(du, dd, wu, wd)
-    low_max = max(min(du, dd), min(wu, wd))
-    high_min = min(max(du, dd), max(wu, wd))
-    high_max = max(du, dd, wu, wd)
+    b_floor = min(dd, wd)                  # Lowest bottom edge
+    low_top = min(du, wu)                  # Top of whichever cloud sits lower
+    high_bot = max(dd, wd)                 # Bottom of whichever cloud sits higher
+    t_ceil = max(du, wu)                   # Highest top edge
 
-    t1_floor.append({"time": dt_str, "value": low_min})
-    t2_low_w.append({"time": dt_str, "value": low_max if wd < dd else low_min})
-    t2_low_d.append({"time": dt_str, "value": low_max if dd < wd else low_min})
-    t_overlap_floor.append({"time": dt_str, "value": low_max})
-    t3_overlap.append({"time": dt_str, "value": high_min if high_min > low_max else low_max})
-    t_gap_mask.append({"time": dt_str, "value": high_min})
-    t4_high_w.append({"time": dt_str, "value": high_max if wu > du else high_min})
-    t4_high_d.append({"time": dt_str, "value": high_max if du > wu else high_min})
+    # 1. Floor mask below lowest cloud
+    t1_floor.append({"time": dt_str, "value": b_floor})
+
+    # 2. Lower cloud (draws strictly between b_floor and low_top)
+    t2_low_w.append({"time": dt_str, "value": low_top if wd < dd else b_floor})
+    t2_low_d.append({"time": dt_str, "value": low_top if dd < wd else b_floor})
+
+    # 3. Overlap zone (only exists when low_top > high_bot)
+    t_overlap_floor.append({"time": dt_str, "value": high_bot})
+    t3_overlap.append({"time": dt_str, "value": low_top if low_top > high_bot else high_bot})
+
+    # 4. Empty non-overlapping gap mask (between low_top and high_bot -> 100% pure white!)
+    t_gap_mask.append({"time": dt_str, "value": high_bot if high_bot > low_top else b_floor})
+
+    # 5. Upper cloud (draws strictly between high_bot and t_ceil)
+    t4_high_w.append({"time": dt_str, "value": t_ceil if wu > du else high_bot})
+    t4_high_d.append({"time": dt_str, "value": t_ceil if du > wu else high_bot})
 
 
 for k in range(len(sub_df)):
