@@ -331,83 +331,93 @@ w_dn_d = w_dn_s.shift(1).reindex(pd.to_datetime(sub_df['Date']), method='ffill')
 c_data, u_data, d_data, m_data, s10_data, s125_data = list(), list(), list(), list(), list(), list()
 wu_data, wd_data = list(), list()
 
-# 4-Tier Interval Series for True Combined Overlap & Zero Bottom Bleed
-t1_floor = list()        # White mask below lowest edge (low_min)
+t1_floor = list()        # White mask below lowest edge
 t2_low_w = list()        # Lavender lower cloud
 t2_low_d = list()        # Sky Blue lower cloud
-t_overlap_floor = list() # White mask below overlap (low_max)
+t_overlap_floor = list() # White mask below overlap
 t3_overlap = list()      # Combined Indigo-Violet overlap
-t_gap_mask = list()      # White mask below upper cloud (high_min)
+t_gap_mask = list()      # White mask between separated clouds
 t4_high_w = list()       # Lavender upper cloud
 t4_high_d = list()       # Sky Blue upper cloud
 
-def push_bar_intervals(dt_str, du, dd, wu, wd):
-    b_floor = min(dd, wd)                  # Lowest bottom edge
-    low_top = min(du, wu)                  # Top of whichever cloud sits lower
-    high_bot = max(dd, wd)                 # Bottom of whichever cloud sits higher
-    t_ceil = max(du, wu)                   # Highest top edge
+def push_bar_intervals(ts_val, du, dd, wu, wd):
+    b_floor = min(dd, wd)
+    low_top = min(du, wu)
+    high_bot = max(dd, wd)
+    t_ceil = max(du, wu)
 
-    # 1. Floor mask below lowest cloud
-    t1_floor.append({"time": dt_str, "value": b_floor})
+    t1_floor.append({"time": ts_val, "value": b_floor})
+    t2_low_w.append({"time": ts_val, "value": low_top if wd < dd else b_floor})
+    t2_low_d.append({"time": ts_val, "value": low_top if dd < wd else b_floor})
+    t_overlap_floor.append({"time": ts_val, "value": high_bot})
+    t3_overlap.append({"time": ts_val, "value": low_top if low_top > high_bot else high_bot})
+    t_gap_mask.append({"time": ts_val, "value": high_bot if high_bot > low_top else b_floor})
+    t4_high_w.append({"time": ts_val, "value": t_ceil if wu > du else high_bot})
+    t4_high_d.append({"time": ts_val, "value": t_ceil if du > wu else high_bot})
 
-    # 2. Lower cloud (draws strictly between b_floor and low_top)
-    t2_low_w.append({"time": dt_str, "value": low_top if wd < dd else b_floor})
-    t2_low_d.append({"time": dt_str, "value": low_top if dd < wd else b_floor})
-
-    # 3. Overlap zone (only exists when low_top > high_bot)
-    t_overlap_floor.append({"time": dt_str, "value": high_bot})
-    t3_overlap.append({"time": dt_str, "value": low_top if low_top > high_bot else high_bot})
-
-    # 4. Empty non-overlapping gap mask (between low_top and high_bot -> 100% pure white!)
-    t_gap_mask.append({"time": dt_str, "value": high_bot if high_bot > low_top else b_floor})
-
-    # 5. Upper cloud (draws strictly between high_bot and t_ceil)
-    t4_high_w.append({"time": dt_str, "value": t_ceil if wu > du else high_bot})
-    t4_high_d.append({"time": dt_str, "value": t_ceil if du > wu else high_bot})
-
-
+# Build chronological list of all daily + forward forecast points
+raw_pts = list()
 for k in range(len(sub_df)):
-    dt_s = str(pd.to_datetime(sub_df['Date'].iloc[k]).date())
+    dt_obj = pd.to_datetime(sub_df['Date'].iloc[k])
+    ts_sec = int(dt_obj.timestamp())
     c_val = float(sub_df['Close'].iloc[k])
     c_data.append({
-        "time": dt_s,
+        "time": ts_sec,
         "open": float(sub_df['Open'].iloc[k]),
         "high": float(sub_df['High'].iloc[k]),
         "low": float(sub_df['Low'].iloc[k]),
         "close": c_val
     })
+    s10_data.append({"time": ts_sec, "value": float(sub_df['SMA10'].iloc[k])})
+    s125_data.append({"time": ts_sec, "value": float(sub_df['SMA125'].iloc[k])})
+
     wu_v, wd_v = float(w_up_d.iloc[k]), float(w_dn_d.iloc[k])
-    wu_data.append({"time": dt_s, "value": wu_v})
-    wd_data.append({"time": dt_s, "value": wd_v})
-
     if not np.isnan(up_s[k]) and not np.isnan(dn_s[k]):
-        du_v, dd_v = float(up_s[k]), float(dn_s[k])
-        u_data.append({"time": dt_s, "value": du_v})
-        d_data.append({"time": dt_s, "value": dd_v})
-        m_data.append({"time": dt_s, "value": float(mid_s[k])})
-        push_bar_intervals(dt_s, du_v, dd_v, wu_v, wd_v)
+        du_v, dd_v, m_v = float(up_s[k]), float(dn_s[k]), float(mid_s[k])
     else:
-        push_bar_intervals(dt_s, wu_v, wd_v, wu_v, wd_v)
+        du_v, dd_v, m_v = wu_v, wd_v, (wu_v + wd_v) * 0.5
+    raw_pts.append((ts_sec, du_v, dd_v, wu_v, wd_v, m_v))
 
-    s10_data.append({"time": dt_s, "value": float(sub_df['SMA10'].iloc[k])})
-    s125_data.append({"time": dt_s, "value": float(sub_df['SMA125'].iloc[k])})
-
-# Forward Forecast Candle (+1 Session)
+# Append +1 Day Forward Forecast Candle
 last_dt = pd.to_datetime(sub_df['Date'].iloc[-1])
 next_dt = last_dt + timedelta(days=1)
 while next_dt.weekday() >= 5:
     next_dt += timedelta(days=1)
-nxt_s = str(next_dt.date())
+nxt_ts = int(next_dt.timestamp())
 
 du_nxt, dd_nxt = float(r["ru"]), float(r["rd"])
 wu_nxt, wd_nxt = float(w_up_s.iloc[-1]), float(w_dn_s.iloc[-1])
+raw_pts.append((nxt_ts, du_nxt, dd_nxt, wu_nxt, wd_nxt, (du_nxt + dd_nxt) * 0.5))
 
-u_data.append({"time": nxt_s, "value": du_nxt})
-d_data.append({"time": nxt_s, "value": dd_nxt})
-m_data.append({"time": nxt_s, "value": (du_nxt + dd_nxt) * 0.5})
-wu_data.append({"time": nxt_s, "value": wu_nxt})
-wd_data.append({"time": nxt_s, "value": wd_nxt})
-push_bar_intervals(nxt_s, du_nxt, dd_nxt, wu_nxt, wd_nxt)
+# Emit exact crossing vertices between consecutive bars so fills never notch
+for idx_p in range(len(raw_pts)):
+    t1, du1, dd1, wu1, wd1, m1 = raw_pts[idx_p]
+    if idx_p > 0:
+        t0, du0, dd0, wu0, wd0, _ = raw_pts[idx_p - 1]
+        alphas = list()
+        for (a0, b0, a1, b1) in ((du0, wu0, du1, wu1), (dd0, wd0, dd1, wd1), (du0, wd0, du1, wd1), (dd0, wu0, dd1, wu1)):
+            d0, d1 = a0 - b0, a1 - b1
+            if (d0 < 0 and d1 > 0) or (d0 > 0 and d1 < 0):
+                alphas.append(d0 / (d0 - d1))
+        for al_v in sorted(set(round(x, 4) for x in alphas if 0.01 < x < 0.99)):
+            tc = int(t0 + al_v * (t1 - t0))
+            if t0 < tc < t1:
+                duc = du0 + al_v * (du1 - du0)
+                ddc = dd0 + al_v * (dd1 - dd0)
+                wuc = wu0 + al_v * (wu1 - wu0)
+                wdc = wd0 + al_v * (wd1 - wd0)
+                u_data.append({"time": tc, "value": duc})
+                d_data.append({"time": tc, "value": ddc})
+                wu_data.append({"time": tc, "value": wuc})
+                wd_data.append({"time": tc, "value": wdc})
+                push_bar_intervals(tc, duc, ddc, wuc, wdc)
+
+    u_data.append({"time": t1, "value": du1})
+    d_data.append({"time": t1, "value": dd1})
+    wu_data.append({"time": t1, "value": wu1})
+    wd_data.append({"time": t1, "value": wd1})
+    m_data.append({"time": t1, "value": m1})
+    push_bar_intervals(t1, du1, dd1, wu1, wd1)
 
 st.markdown(
     "<div style='font-size:12px;font-weight:700;color:#0f172a;margin:6px 0;'>"
@@ -431,7 +441,6 @@ chart_opts = {
     "handleScale": {"pinch": True, "axisPressedMouseMove": True, "axisTouchDrag": True}
 }
 
-# Render from highest ceiling down to lowest floor, then mask below t1_floor once!
 def area_layer(data_pts, rgba_fill):
     return {
         "type": "Area",
@@ -447,14 +456,14 @@ def area_layer(data_pts, rgba_fill):
     }
 
 series_list = [
-    area_layer(t4_high_w, "rgba(171, 71, 188, 0.18)"),   # 1. Upper Weekly Lavender
-    area_layer(t4_high_d, "rgba(33, 150, 243, 0.24)"),   # 2. Upper Daily Sky Blue
-    area_layer(t_gap_mask, "#ffffff"),                   # 3. White erase below upper cloud (keeps empty gap pure white!)
-    area_layer(t3_overlap, "rgba(103, 58, 183, 0.28)"),  # 4. True Overlap Blend
-    area_layer(t_overlap_floor, "#ffffff"),              # 5. White erase below overlap
-    area_layer(t2_low_w, "rgba(171, 71, 188, 0.18)"),    # 6. Lower Weekly Lavender
-    area_layer(t2_low_d, "rgba(33, 150, 243, 0.24)"),    # 7. Lower Daily Sky Blue
-    area_layer(t1_floor, "#ffffff"),                     # 8. White erase below lowest cloud
+    area_layer(t4_high_w, "rgba(171, 71, 188, 0.18)"),   # Upper Weekly Lavender
+    area_layer(t4_high_d, "rgba(33, 150, 243, 0.24)"),   # Upper Daily Sky Blue
+    area_layer(t_gap_mask, "#ffffff"),                   # White erase below upper cloud
+    area_layer(t3_overlap, "rgba(103, 58, 183, 0.28)"),  # True Overlap Blend
+    area_layer(t_overlap_floor, "#ffffff"),              # White erase below overlap
+    area_layer(t2_low_w, "rgba(171, 71, 188, 0.18)"),    # Lower Weekly Lavender
+    area_layer(t2_low_d, "rgba(33, 150, 243, 0.24)"),    # Lower Daily Sky Blue
+    area_layer(t1_floor, "#ffffff"),                     # White erase below lowest cloud
     {"type": "Line", "data": wu_data, "options": {"color": "#ab47bc", "lineWidth": 1, "priceLineVisible": False}},
     {"type": "Line", "data": wd_data, "options": {"color": "#ab47bc", "lineWidth": 1, "priceLineVisible": False}},
     {"type": "Line", "data": u_data,  "options": {"color": "#2196f3", "lineWidth": 1, "priceLineVisible": False}},
@@ -472,8 +481,5 @@ series_list = [
     }
 ]
 
-
-
 renderLightweightCharts([{"chart": chart_opts, "series": series_list}], key="holtasym_tv_chart")
 st.markdown("<div style='height: 75px;'></div>", unsafe_allow_html=True)
-
