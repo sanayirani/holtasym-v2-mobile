@@ -346,16 +346,19 @@ def push_bar_intervals(dt_str, du, dd, wu, wd):
     high_max = max(du, dd, wu, wd)
 
     t1_floor.append({"time": dt_str, "value": low_min})
+    t_gap_mask.append({"time": dt_str, "value": low_max if high_min > low_max else high_min})
 
-    # Lower non-overlapping extension (between low_min and low_max)
+    # Lower extension (Strictly Weekly Lavender OR Daily Sky Blue)
     t2_low_w.append({"time": dt_str, "value": low_max if wd < dd else low_min})
     t2_low_d.append({"time": dt_str, "value": low_max if dd < wd else low_min})
 
-    # Middle overlap zone (between low_max and high_min)
-    ov_top = max(low_max, high_min)
-    t3_overlap.append({"time": dt_str, "value": ov_top})
+    # True Overlap ONLY when clouds actually intersect (high_min > low_max); otherwise 0 height (pure white gap!)
+    if high_min > low_max:
+        t3_overlap.append({"time": dt_str, "value": high_min})
+    else:
+        t3_overlap.append({"time": dt_str, "value": low_max})
 
-    # Upper non-overlapping extension (between high_min and high_max)
+    # Upper extension (Strictly Weekly Lavender OR Daily Sky Blue)
     t4_high_w.append({"time": dt_str, "value": high_max if wu > du else high_min})
     t4_high_d.append({"time": dt_str, "value": high_max if du > wu else high_min})
 
@@ -440,16 +443,17 @@ def area_layer(data_pts, rgba_fill):
     }
 
 series_list = [
-    area_layer(t4_high_w, "rgba(171, 71, 188, 0.22)"),   # Upper Weekly-only
-    area_layer(t4_high_d, "rgba(33, 150, 243, 0.26)"),   # Upper Daily-only
-    area_layer(t3_overlap, "rgba(103, 58, 183, 0.30)"),  # Combined Overlap Blend
-    area_layer(t2_low_w, "rgba(171, 71, 188, 0.22)"),    # Lower Weekly-only
-    area_layer(t2_low_d, "rgba(33, 150, 243, 0.26)"),    # Lower Daily-only
-    area_layer(t1_floor, "#ffffff"),                     # Clean white erase below lowest cloud
-    {"type": "Line", "data": wu_data, "options": {"color": "#9c27b0", "lineWidth": 1, "priceLineVisible": False}},
-    {"type": "Line", "data": wd_data, "options": {"color": "#9c27b0", "lineWidth": 1, "priceLineVisible": False}},
-    {"type": "Line", "data": u_data,  "options": {"color": "#1e88e5", "lineWidth": 1, "priceLineVisible": False}},
-    {"type": "Line", "data": d_data,  "options": {"color": "#1e88e5", "lineWidth": 1, "priceLineVisible": False}},
+    area_layer(t4_high_w, "rgba(171, 71, 188, 0.18)"),   # Soft Lavender (Weekly Top)
+    area_layer(t4_high_d, "rgba(33, 150, 243, 0.24)"),   # Sky Blue (Daily Top)
+    area_layer(t3_overlap, "rgba(103, 58, 183, 0.28)"),  # True Overlap Blend Only
+    area_layer(t_gap_mask, "#ffffff"),
+    area_layer(t2_low_w, "rgba(171, 71, 188, 0.18)"),    # Soft Lavender (Weekly Bottom - Same Color)
+    area_layer(t2_low_d, "rgba(33, 150, 243, 0.24)"),    # Sky Blue (Daily Bottom - Same Color)
+    area_layer(t1_floor, "#ffffff"),                     # Clean white below lowest cloud
+    {"type": "Line", "data": wu_data, "options": {"color": "#ab47bc", "lineWidth": 1, "priceLineVisible": False}},
+    {"type": "Line", "data": wd_data, "options": {"color": "#ab47bc", "lineWidth": 1, "priceLineVisible": False}},
+    {"type": "Line", "data": u_data,  "options": {"color": "#2196f3", "lineWidth": 1, "priceLineVisible": False}},
+    {"type": "Line", "data": d_data,  "options": {"color": "#2196f3", "lineWidth": 1, "priceLineVisible": False}},
     {"type": "Line", "data": m_data,  "options": {"color": "#263238", "lineWidth": 2, "priceLineVisible": False}},
     {"type": "Line", "data": s10_data,  "options": {"color": "#1565c0", "lineWidth": 1, "priceLineVisible": False}},
     {"type": "Line", "data": s125_data, "options": {"color": "#ef6c00", "lineWidth": 2, "priceLineVisible": False}},
@@ -462,6 +466,7 @@ series_list = [
         }
     }
 ]
+
 
 renderLightweightCharts([{"chart": chart_opts, "series": series_list}], key="holtasym_tv_chart")
 st.markdown("<div style='height: 75px;'></div>", unsafe_allow_html=True)
