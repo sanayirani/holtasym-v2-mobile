@@ -332,13 +332,14 @@ c_data, u_data, d_data, m_data, s10_data, s125_data = list(), list(), list(), li
 wu_data, wd_data = list(), list()
 
 # 4-Tier Interval Series for True Combined Overlap & Zero Bottom Bleed
-t1_floor = list()      # Solid #ffffff mask strictly below min(w_dn, d_dn)
-t_gap_mask = list()    # Pure #ffffff gap mask when Daily & Weekly clouds don't overlap
-t2_low_w = list()      # Lavender-only lower extension
-t2_low_d = list()      # Sky-Blue-only lower extension
-t3_overlap = list()    # Combined Lavender + Blue overlap zone
-t4_high_w = list()     # Lavender-only upper extension
-t4_high_d = list()     # Sky-Blue-only upper extension
+t1_floor = list()        # White mask below lowest edge (low_min)
+t2_low_w = list()        # Lavender lower cloud
+t2_low_d = list()        # Sky Blue lower cloud
+t_overlap_floor = list() # White mask below overlap (low_max)
+t3_overlap = list()      # Combined Indigo-Violet overlap
+t_gap_mask = list()      # White mask below upper cloud (high_min)
+t4_high_w = list()       # Lavender upper cloud
+t4_high_d = list()       # Sky Blue upper cloud
 
 def push_bar_intervals(dt_str, du, dd, wu, wd):
     low_min = min(du, dd, wu, wd)
@@ -347,21 +348,14 @@ def push_bar_intervals(dt_str, du, dd, wu, wd):
     high_max = max(du, dd, wu, wd)
 
     t1_floor.append({"time": dt_str, "value": low_min})
-    t_gap_mask.append({"time": dt_str, "value": high_min})
-
-    # Lower extension (Strictly Weekly Lavender OR Daily Sky Blue)
     t2_low_w.append({"time": dt_str, "value": low_max if wd < dd else low_min})
     t2_low_d.append({"time": dt_str, "value": low_max if dd < wd else low_min})
-
-    # True Overlap ONLY when clouds actually intersect (high_min > low_max); otherwise 0 height (pure white gap!)
-    if high_min > low_max:
-        t3_overlap.append({"time": dt_str, "value": high_min})
-    else:
-        t3_overlap.append({"time": dt_str, "value": low_max})
-
-    # Upper extension (Strictly Weekly Lavender OR Daily Sky Blue)
+    t_overlap_floor.append({"time": dt_str, "value": low_max})
+    t3_overlap.append({"time": dt_str, "value": high_min if high_min > low_max else low_max})
+    t_gap_mask.append({"time": dt_str, "value": high_min})
     t4_high_w.append({"time": dt_str, "value": high_max if wu > du else high_min})
     t4_high_d.append({"time": dt_str, "value": high_max if du > wu else high_min})
+
 
 for k in range(len(sub_df)):
     dt_s = str(pd.to_datetime(sub_df['Date'].iloc[k]).date())
@@ -444,13 +438,14 @@ def area_layer(data_pts, rgba_fill):
     }
 
 series_list = [
-    area_layer(t4_high_w, "rgba(171, 71, 188, 0.18)"),   # Soft Lavender (Weekly Top)
-    area_layer(t4_high_d, "rgba(33, 150, 243, 0.24)"),   # Sky Blue (Daily Top)
-    area_layer(t_gap_mask, "#ffffff"),                   # Erases everything below high_min (leaves empty gap pure white)
-    area_layer(t3_overlap, "rgba(103, 58, 183, 0.28)"),  # Paints overlap ONLY when high_min > low_max
-    area_layer(t2_low_w, "rgba(171, 71, 188, 0.18)"),    # Soft Lavender (Weekly Bottom)
-    area_layer(t2_low_d, "rgba(33, 150, 243, 0.24)"),    # Sky Blue (Daily Bottom)
-    area_layer(t1_floor, "#ffffff"),                     # Clean white below lowest cloud
+    area_layer(t4_high_w, "rgba(171, 71, 188, 0.18)"),   # 1. Upper Weekly Lavender
+    area_layer(t4_high_d, "rgba(33, 150, 243, 0.24)"),   # 2. Upper Daily Sky Blue
+    area_layer(t_gap_mask, "#ffffff"),                   # 3. White erase below upper cloud (keeps empty gap pure white!)
+    area_layer(t3_overlap, "rgba(103, 58, 183, 0.28)"),  # 4. True Overlap Blend
+    area_layer(t_overlap_floor, "#ffffff"),              # 5. White erase below overlap
+    area_layer(t2_low_w, "rgba(171, 71, 188, 0.18)"),    # 6. Lower Weekly Lavender
+    area_layer(t2_low_d, "rgba(33, 150, 243, 0.24)"),    # 7. Lower Daily Sky Blue
+    area_layer(t1_floor, "#ffffff"),                     # 8. White erase below lowest cloud
     {"type": "Line", "data": wu_data, "options": {"color": "#ab47bc", "lineWidth": 1, "priceLineVisible": False}},
     {"type": "Line", "data": wd_data, "options": {"color": "#ab47bc", "lineWidth": 1, "priceLineVisible": False}},
     {"type": "Line", "data": u_data,  "options": {"color": "#2196f3", "lineWidth": 1, "priceLineVisible": False}},
@@ -467,6 +462,7 @@ series_list = [
         }
     }
 ]
+
 
 
 renderLightweightCharts([{"chart": chart_opts, "series": series_list}], key="holtasym_tv_chart")
