@@ -333,6 +333,7 @@ wu_data, wd_data = list(), list()
 
 # 4-Tier Interval Series for True Combined Overlap & Zero Bottom Bleed
 t1_floor = list()      # Solid #ffffff mask strictly below min(w_dn, d_dn)
+t_gap_mask = list()    # Pure #ffffff gap mask when Daily & Weekly clouds don't overlap
 t2_low_w = list()      # Lavender-only lower extension
 t2_low_d = list()      # Sky-Blue-only lower extension
 t3_overlap = list()    # Combined Lavender + Blue overlap zone
